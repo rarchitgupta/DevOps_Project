@@ -1,0 +1,53 @@
+---
+config:
+  theme: redux
+---
+flowchart TD
+  %% Actors / infra
+  Dev[Developer]
+  Git[Git: github.ncsu.edu]
+  CI_PR[GitHub Actions — PR CI]
+  DevBranch[dev branch testing]
+  MainBranch[main branch staging]
+  Registry[Container Registry ghcr.io]
+  Staging[Staging host Ansible]
+  Release[release/* production trigger]
+  ProdBG[Production: Blue-Green]
+  Nginx[Reverse Proxy Nginx]
+  Users[Users / Customers]
+  Monitoring[Monitoring & Alerts]
+  Logs[Logs & Metadata]
+  Testing[Testing host Ansible]
+
+  %% Normal flow
+  Dev --> Git
+  Git -->|Open PR to dev/main| CI_PR
+
+  %% PR checks gate
+  CI_PR --> LintTests{PR checks pass? lint, unit tests, dependencies scan}
+  LintTests -- No --> PRFail[Block merge: Fix PR and re-run CI]
+  LintTests -- Yes --> CanMergeDev[Can merge to dev/main]
+
+  CanMergeDev -->|Merge to dev| DevBranch
+  DevBranch -->|Ansible deploy| Testing
+  Testing --> TestingTests{Testing tests pass? integration and smoke}
+  TestingTests -- No --> BlockPromotion[Block promotion; report failures]
+  TestingTests -- Yes --> AllowMainMerge[Allow/perform merge to main]
+
+  AllowMainMerge -->|Merge to main| MainBranch
+  MainBranch -->|CI build & push image| Registry
+  Registry -->|Ansible deploy| Staging
+  Staging --> StagingTests{Staging tests pass? smoke / load} 
+  StagingTests -- No --> BlockRelease[Block release; fix required]
+  StagingTests -- Yes --> CreateRelease[Create/merge release/* and trigger prod]
+
+  CreateRelease --> Release
+  Release -->|Ansible blue-green deploy| ProdBG
+  ProdBG --> Nginx
+  Nginx --> Users
+  ProdBG --> Monitoring
+  ProdBG --> Logs
+
+  %% styling
+  classDef infra fill:#f9f,stroke:#333,stroke-width:1px;
+  class Nginx,Registry,Monitoring,Logs infra;
