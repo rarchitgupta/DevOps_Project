@@ -29,6 +29,12 @@ jobs:
       - name: Install dependencies
         run: cd coffee-project && npm install
 
+      - name: Run formatter
+        run: |
+          cd coffee-project
+          # Run project's format script (Prettier). This should fix/format files before linting.
+          npm run format
+
       - name: Run ESLint
         # If eslint is not present in package.json, install it temporarily and run
         run: |
