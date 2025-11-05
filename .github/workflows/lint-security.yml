@@ -1,0 +1,52 @@
+name: Lint & Security
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+
+jobs:
+  lint-and-audit:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - name: Cache node modules
+        uses: actions/cache@v4
+        with:
+          path: coffee-project/node_modules
+          key: ${{ runner.os }}-node-${{ hashFiles('coffee-project/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install dependencies
+        run: cd coffee-project && npm install
+
+      - name: Run ESLint
+        # If eslint is not present in package.json, install it temporarily and run
+        run: |
+          cd coffee-project
+          if ! npx -y eslint --version >/dev/null 2>&1; then
+            npm install --no-save eslint@^8
+          fi
+          npx eslint . --ext .js || true
+
+      - name: Fail on lint errors
+        if: success() || always()
+        run: |
+          cd coffee-project
+          # Re-run ESLint but fail the job on errors.
+          npx eslint . --ext .js
+
+      - name: Dependency audit
+        run: |
+          cd coffee-project
+          # Run npm audit and fail for high severity vulnerabilities
+          npm audit --audit-level=high
