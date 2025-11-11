@@ -56,3 +56,6 @@ jobs:
           cd coffee-project
           # Run npm audit and fail for high severity vulnerabilities
           npm audit --audit-level=high
+
+      - name: alls-green
+        uses: re-actors/alls-green@v1.2.2

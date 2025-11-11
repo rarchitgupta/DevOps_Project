@@ -31,3 +31,6 @@ jobs:
 
       - name: Run unit tests
         run: cd coffee-project && npm test
+
+      - name: alls-green
+        uses: re-actors/alls-green@v1.2.2

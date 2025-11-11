@@ -6,7 +6,7 @@ const { coffees, orders } = require("./data");
 const app = express();
 const PORT = 3000;
 
-app.use(expressh.json());
+app.use(express.json());
 app.use(express.static("public"));
 module.exports = app;
 
