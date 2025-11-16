@@ -30,7 +30,8 @@ jobs:
       - name: Set image name
         id: image
         run: |
-          echo "IMAGE_NAME=${{ env.REGISTRY }}/${{ github.repository }}" >> $GITHUB_OUTPUT
+          IMAGE_NAME="${REGISTRY}/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE_NAME=$IMAGE_NAME" >> $GITHUB_OUTPUT
 
       - name: Login to registry
         uses: docker/login-action@v2
