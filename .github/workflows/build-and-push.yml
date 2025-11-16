@@ -45,6 +45,7 @@ jobs:
         with:
           context: ./coffee-project
           file: ./coffee-project/Dockerfile
+          platforms: linux/amd64
           push: true
           tags: |
             ${{ steps.image.outputs.IMAGE_NAME }}:sha-${{ steps.vars.outputs.SHORT_SHA }}
