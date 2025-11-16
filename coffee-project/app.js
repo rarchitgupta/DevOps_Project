@@ -4,7 +4,7 @@ const express = require("express");
 const { coffees, orders } = require("./data");
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 app.use(express.static("public"));
@@ -42,6 +42,13 @@ app.get("/orders", (req, res) => {
   res.json(orders);
 });
 
-app.listen(PORT, () => {
-  console.log(`Server started on http://localhost:${PORT}`);
+// Health endpoint for container probes
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok" });
 });
+
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Server started on http://localhost:${PORT}`);
+  });
+}
