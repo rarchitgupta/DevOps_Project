@@ -7,6 +7,8 @@ on:
 
 env:
   REGISTRY: containers.github.ncsu.edu
+  # Disable default provenance attestations from Buildx/BuildKit
+  BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
 
 jobs:
   build-and-push:
@@ -47,6 +49,9 @@ jobs:
           file: ./coffee-project/Dockerfile
           platforms: linux/amd64
           push: true
+          # Explicitly disable provenance/SBOM so Buildx doesn't create an index
+          provenance: false
+          sbom: false
           tags: |
             ${{ steps.image.outputs.IMAGE_NAME }}:sha-${{ steps.vars.outputs.SHORT_SHA }}
             ${{ steps.image.outputs.IMAGE_NAME }}:latest
@@ -85,7 +90,7 @@ jobs:
           EOF
 
       - name: Upload metadata artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v3
         with:
           name: image-metadata
           path: metadata.json
