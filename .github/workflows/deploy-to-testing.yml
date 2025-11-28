@@ -6,6 +6,7 @@ on:
 jobs:
   deploy:
     runs-on: self-hosted
+    environment: testing
 
     steps:
       - name: Checkout repository
@@ -18,26 +19,22 @@ jobs:
           echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Deploying image: $TAG"
 
-      - name: Build Ansible container
-        run: docker build -f .github/docker/Dockerfile.deploy -t ansible-deploy .
+      - name: Install Ansible
+        run: python3 -m pip install ansible docker
 
-      - name: Deploy with Ansible (via Docker)
+      - name: Deploy with Ansible
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
         run: |
-          docker run --rm \
-            -e DOCKER_USERNAME="${{ secrets.DOCKER_USERNAME }}" \
-            -e DOCKER_TOKEN="${{ secrets.DOCKER_TOKEN }}" \
-            -v "$PWD:/workspace" \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            --network host \
-            ansible-deploy \
-            ansible-playbook \
-              -i /workspace/ansible/inventory.ini \
-              -e "image_tag=${{ steps.image.outputs.image_tag }}" \
-              -e "environment=testing" \
-              -e "deploy_port=3003" \
-              -e "docker_username=${{ secrets.DOCKER_USERNAME }}" \
-              -e "docker_token=${{ secrets.DOCKER_TOKEN }}" \
-              /workspace/ansible/deploy-app.yml
+          ansible-playbook \
+            -i ansible/inventory.ini \
+            -e "image_tag=${{ steps.image.outputs.image_tag }}" \
+            -e "environment=testing" \
+            -e "deploy_port=3003" \
+            -e "docker_username=$DOCKER_USERNAME" \
+            -e "docker_token=$DOCKER_TOKEN" \
+            ansible/deploy-app.yml
 
       - name: Verify deployment
         run: |

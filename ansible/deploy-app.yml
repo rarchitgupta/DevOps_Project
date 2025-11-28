@@ -25,15 +25,18 @@
         state: present
 
     - name: "Login to Docker registry"
-      shell: |
-        echo "{{ docker_token }}" | docker login -u "{{ docker_username }}" --password-stdin "{{ docker_registry }}"
-      register: docker_login
+      community.docker.docker_login:
+        registry_url: "{{ docker_registry }}"
+        username: "{{ docker_username }}"
+        password: "{{ docker_token }}"
+      no_log: true
 
     - name: "Pull Docker image"
-      shell: "docker pull {{ image_tag }}"
-      register: docker_pull
-      retries: 3
-      delay: 2
+      community.docker.docker_image:
+        name: "{{ image_tag }}"
+        source: pull
+        state: present
+      register: image_pull
 
     - name: "Stop existing container on port {{ deploy_port }}"
       shell: |
