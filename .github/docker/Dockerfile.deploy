@@ -1,10 +1,11 @@
 FROM ubuntu:22.04
 
-# Install Python, pip, and Ansible
+# Install Python, pip, Ansible, and utilities
 RUN apt-get update && apt-get install -y \
     python3 \
     python3-pip \
     git \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Ansible and required collections

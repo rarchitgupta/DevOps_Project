@@ -73,7 +73,8 @@
 
     - name: "Health check: Verify container is healthy"
       shell: |
-        for i in {1..{{ health_check_retries }}}; do
+        for i in $(seq 1 {{ health_check_retries }});
+        do
           HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:{{ deploy_port }}/health)
           if [ "$HTTP_CODE" = "200" ]; then
             echo "Health check passed on attempt $i"
