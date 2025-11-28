@@ -1,0 +1,62 @@
+name: Deploy to Testing
+
+on:
+  workflow_run:
+    workflows: ["Lint & Security", "Tests", "Build and Push Docker Image"]
+    types: [completed]
+    branches: [dev]
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download metadata artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: image-metadata
+          path: .
+
+      - name: Extract image tag from metadata
+        id: metadata
+        run: |
+          IMAGE_TAG=$(jq -r '.image' metadata.json)
+          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+          echo "Deploying image: $IMAGE_TAG"
+
+      - name: Install Ansible
+        run: pip install ansible
+
+      - name: Deploy with Ansible
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+        run: |
+          cd ansible/
+          ansible-playbook \
+            -i inventory.ini \
+            -e "image_tag=${{ steps.metadata.outputs.image_tag }}" \
+            -e "environment=testing" \
+            -e "deploy_port=3003" \
+            -e "docker_username=$DOCKER_USERNAME" \
+            -e "docker_token=$DOCKER_TOKEN" \
+            deploy-app.yml
+
+      - name: Verify deployment
+        run: |
+          echo "Waiting for container to be healthy..."
+          for i in {1..10}; do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3003/health || echo "000")
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "✓ Deployment successful - health check passed"
+              exit 0
+            fi
+            echo "Attempt $i: HTTP $HTTP_CODE, retrying..."
+            sleep 3
+          done
+          echo "✗ Deployment failed - health check did not pass"
+          exit 1
