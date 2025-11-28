@@ -1,32 +1,31 @@
 name: Deploy to Testing
 
 on:
-  workflow_run:
-    workflows: ["Lint & Security", "Tests", "Build and Push Docker Image"]
-    types: [completed]
-    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Docker image tag (e.g., sha-abc123)"
+        required: false
+        default: "latest"
 
 jobs:
   deploy:
     runs-on: self-hosted
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download metadata artifact
-        uses: actions/download-artifact@v3
-        with:
-          name: image-metadata
-          path: .
-
-      - name: Extract image tag from metadata
-        id: metadata
+      - name: Determine image tag
+        id: image
         run: |
-          IMAGE_TAG=$(jq -r '.image' metadata.json)
-          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
-          echo "Deploying image: $IMAGE_TAG"
+          if [ -z "${{ github.event.inputs.image_tag }}" ] || [ "${{ github.event.inputs.image_tag }}" = "latest" ]; then
+            TAG="docker.io/${{ secrets.DOCKER_USERNAME }}/coffee-app:dev"
+          else
+            TAG="docker.io/${{ secrets.DOCKER_USERNAME }}/coffee-app:${{ github.event.inputs.image_tag }}"
+          fi
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Deploying image: $TAG"
 
       - name: Install Ansible
         run: pip install ansible
@@ -39,7 +38,7 @@ jobs:
           cd ansible/
           ansible-playbook \
             -i inventory.ini \
-            -e "image_tag=${{ steps.metadata.outputs.image_tag }}" \
+            -e "image_tag=${{ steps.image.outputs.image_tag }}" \
             -e "environment=testing" \
             -e "deploy_port=3003" \
             -e "docker_username=$DOCKER_USERNAME" \
