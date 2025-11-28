@@ -29,7 +29,6 @@
         echo "{{ docker_token }}" | docker login -u "{{ docker_username }}" --password-stdin "{{ docker_registry }}"
       no_log: true
       register: docker_login
-      ignore_errors: yes
 
     - name: "Pull Docker image"
       shell: "docker pull {{ image_tag }}"
