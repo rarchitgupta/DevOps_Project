@@ -19,7 +19,7 @@ jobs:
           echo "Deploying image: $TAG"
 
       - name: Install Ansible
-        run: pip install ansible
+        run: python3 -m pip install ansible
 
       - name: Deploy with Ansible
         env:

@@ -10,6 +10,15 @@
     deploy_port: "{{ deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')) }}"
 
   tasks:
+    - name: "Ensure pip is installed"
+      become: yes
+      apt:
+        name: python3-pip
+        state: present
+        update_cache: yes
+      when: ansible_os_family == "Debian"
+      ignore_errors: yes
+
     - name: "Ensure Docker network exists"
       community.docker.docker_network:
         name: "{{ docker_network }}"
