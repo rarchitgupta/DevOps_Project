@@ -29,7 +29,6 @@
         registry_url: "{{ docker_registry }}"
         username: "{{ docker_username }}"
         password: "{{ docker_token }}"
-      no_log: true
 
     - name: "Pull Docker image"
       community.docker.docker_image:
@@ -64,8 +63,9 @@
           app: coffee-app
           environment: "{{ environment }}"
           deployed_at: "{{ ansible_date_time.iso8601 }}"
-        pull: yes
+        recreate: yes
       register: container_deploy
+      when: image_pull.changed
 
     - name: "Wait for container to start"
       pause:
