@@ -17,6 +17,7 @@ jobs:
   build:
     needs: test
     uses: ./.github/workflows/build-and-push.yml
+    secrets: inherit
 
   deploy-testing:
     needs: build
