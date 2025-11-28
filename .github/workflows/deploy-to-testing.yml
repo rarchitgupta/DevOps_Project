@@ -1,12 +1,7 @@
 name: Deploy to Testing
 
 on:
-  workflow_dispatch:
-    inputs:
-      image_tag:
-        description: "Docker image tag (e.g., sha-abc123)"
-        required: false
-        default: "latest"
+  workflow_call:
 
 jobs:
   deploy:
@@ -19,11 +14,7 @@ jobs:
       - name: Determine image tag
         id: image
         run: |
-          if [ -z "${{ github.event.inputs.image_tag }}" ] || [ "${{ github.event.inputs.image_tag }}" = "latest" ]; then
-            TAG="docker.io/${{ secrets.DOCKER_USERNAME }}/coffee-app:dev"
-          else
-            TAG="docker.io/${{ secrets.DOCKER_USERNAME }}/coffee-app:${{ github.event.inputs.image_tag }}"
-          fi
+          TAG="docker.io/${{ secrets.DOCKER_USERNAME }}/coffee-app:dev"
           echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Deploying image: $TAG"
 
