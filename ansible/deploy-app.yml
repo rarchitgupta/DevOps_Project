@@ -6,7 +6,7 @@
     docker_username: "{{ lookup('env', 'DOCKER_USERNAME') | default('') }}"
     docker_token: "{{ lookup('env', 'DOCKER_TOKEN') | default('') }}"
     image_tag: "{{ image_tag | default(lookup('env', 'IMAGE_TAG') | default('docker.io/coffee-app:latest')) }}"
-    environment: "{{ environment | default(lookup('env', 'ENVIRONMENT') | default('testing')) }}"
+    deploy_environment: "{{ deploy_environment | default(lookup('env', 'DEPLOY_ENVIRONMENT') | default('testing')) }}"
     deploy_port: "{{ deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')) }}"
 
   tasks:
@@ -39,16 +39,16 @@
 
     - name: "Stop existing container on port {{ deploy_port }}"
       shell: |
-        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=environment={{ environment }}")
+        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
         if [ -n "$CONTAINER_ID" ]; then
           docker stop "$CONTAINER_ID" || true
           docker rm "$CONTAINER_ID" || true
         fi
       ignore_errors: yes
 
-    - name: "Deploy container for {{ environment }}"
+    - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
-        name: "coffee-{{ environment }}-{{ ansible_date_time.iso8601_basic_short }}"
+        name: "coffee-{{ deploy_environment }}-{{ ansible_date_time.iso8601_basic_short }}"
         image: "{{ image_tag }}"
         state: started
         restart_policy: always
@@ -56,12 +56,12 @@
           - "{{ deploy_port }}:3000"
         env:
           PORT: "3000"
-          ENVIRONMENT: "{{ environment }}"
+          ENVIRONMENT: "{{ deploy_environment | string }}"
         networks:
           - name: "{{ docker_network }}"
         labels:
           app: coffee-app
-          environment: "{{ environment }}"
+          deploy_environment: "{{ deploy_environment | string }}"
           deployed_at: "{{ ansible_date_time.iso8601 }}"
         recreate: yes
       register: container_deploy
@@ -91,13 +91,13 @@
     - name: "Save deployment metadata"
       copy:
         content: |
-          environment: {{ environment }}
+          deploy_environment: {{ deploy_environment }}
           port: {{ deploy_port }}
           image: {{ image_tag }}
           deployed_at: {{ ansible_date_time.iso8601 }}
           host: {{ inventory_hostname }}
           deployed_by: ansible
-        dest: "/tmp/coffee-app-{{ environment }}-metadata.json"
+        dest: "/tmp/coffee-app-{{ deploy_environment }}-metadata.json"
       delegate_to: localhost
       run_once: true
       ignore_errors: yes

@@ -34,7 +34,7 @@ jobs:
             ansible-playbook \
               -i /workspace/ansible/inventory.ini \
               -e "image_tag=${{ steps.image.outputs.image_tag }}" \
-              -e "environment=testing" \
+              -e "deploy_environment=testing" \
               -e "deploy_port=3003" \
               -e "docker_username=${{ secrets.DOCKER_USERNAME }}" \
               -e "docker_token=${{ secrets.DOCKER_TOKEN }}" \
