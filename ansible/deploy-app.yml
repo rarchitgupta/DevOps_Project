@@ -65,7 +65,6 @@
           deployed_at: "{{ ansible_date_time.iso8601 }}"
         recreate: yes
       register: container_deploy
-      when: image_pull.changed
 
     - name: "Wait for container to start"
       pause:
