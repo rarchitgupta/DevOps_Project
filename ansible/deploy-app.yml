@@ -37,21 +37,17 @@
         state: present
       register: image_pull
 
-    - name: "Get list of all coffee-app containers"
-      shell: docker ps -aq --filter "label=app=coffee-app"
-      register: coffee_containers
+    - name: "Stop existing container on port {{ deploy_port }}"
+      shell: |
+        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
+        if [ -n "$CONTAINER_ID" ]; then
+          docker stop "$CONTAINER_ID" || true
+          docker rm "$CONTAINER_ID" || true
+          sleep 2
+        fi
+      environment:
+        PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
       ignore_errors: yes
-      changed_when: false
-
-    - name: "Stop and remove all coffee-app containers"
-      shell: "docker stop {{ item }} && docker rm {{ item }}"
-      loop: "{{ coffee_containers.stdout_lines }}"
-      when: coffee_containers.stdout_lines | length > 0
-      ignore_errors: yes
-
-    - name: "Wait for port to be released"
-      pause:
-        seconds: 3
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
