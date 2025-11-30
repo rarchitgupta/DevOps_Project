@@ -39,14 +39,16 @@
 
     - name: "Stop existing container on port {{ deploy_port }}"
       shell: |
-        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
-        if [ -n "$CONTAINER_ID" ]; then
-          docker stop "$CONTAINER_ID" || true
-          docker rm "$CONTAINER_ID" || true
-          sleep 2
+        # Stop all containers with coffee-app label regardless of environment
+        docker ps -aq -f "label=app=coffee-app" | xargs -r docker stop
+        # Also stop any container using port {{ deploy_port }}
+        CONTAINER=$(docker ps -aq --filter "expose={{ deploy_port }}")
+        if [ -n "$CONTAINER" ]; then
+          docker stop "$CONTAINER" || true
         fi
-      environment:
-        PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        # Remove all stopped coffee-app containers
+        docker ps -aq -f "label=app=coffee-app" | xargs -r docker rm
+        sleep 2
       ignore_errors: yes
 
     - name: "Deploy container for {{ deploy_environment }}"
