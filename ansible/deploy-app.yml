@@ -37,21 +37,21 @@
         state: present
       register: image_pull
 
-    - name: "Stop all existing coffee-app containers for {{ deploy_environment }}"
-      shell: |
-        docker ps -aq --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" | xargs -r docker stop
-        docker ps -aq --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" | xargs -r docker rm
+    - name: "Get list of all coffee-app containers"
+      shell: docker ps -aq --filter "label=app=coffee-app"
+      register: coffee_containers
+      ignore_errors: yes
+      changed_when: false
+
+    - name: "Stop and remove all coffee-app containers"
+      shell: "docker stop {{ item }} && docker rm {{ item }}"
+      loop: "{{ coffee_containers.stdout_lines }}"
+      when: coffee_containers.stdout_lines | length > 0
       ignore_errors: yes
 
-    - name: "Release port {{ deploy_port }} if it's in use"
-      shell: |
-        PIDS=$(lsof -ti :{{ deploy_port }} 2>/dev/null)
-        if [ -n "$PIDS" ]; then
-          echo "Killing processes on port {{ deploy_port }}: $PIDS"
-          echo "$PIDS" | xargs kill -9
-          sleep 1
-        fi
-      ignore_errors: yes
+    - name: "Wait for port to be released"
+      pause:
+        seconds: 3
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
@@ -63,7 +63,7 @@
           - "{{ deploy_port }}:3000"
         env:
           PORT: "3000"
-          ENVIRONMENT: "{{ deploy_environment | string }}"
+          DEPLOY_ENVIRONMENT: "{{ deploy_environment | string }}"
         networks:
           - name: "{{ docker_network }}"
         labels:
