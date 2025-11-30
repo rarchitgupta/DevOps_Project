@@ -1,0 +1,33 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  lint:
+    uses: ./.github/workflows/lint-security.yml
+
+  test:
+    needs: lint
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    needs: test
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/build-and-push.yml
+    secrets: inherit
+
+  deploy-testing:
+    needs: build
+    if: github.ref == 'refs/heads/dev' && github.event_name == 'push'
+    uses: ./.github/workflows/deploy-to-testing.yml
+    secrets: inherit
+
+  deploy-staging:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    uses: ./.github/workflows/deploy-to-staging.yml
+    secrets: inherit

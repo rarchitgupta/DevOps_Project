@@ -1,0 +1,127 @@
+---
+- name: Deploy Coffee Application
+  hosts: all
+  gather_facts: yes
+  vars:
+    docker_username: "{{ lookup('env', 'DOCKER_USERNAME') | default('') }}"
+    docker_token: "{{ lookup('env', 'DOCKER_TOKEN') | default('') }}"
+    image_tag: "{{ image_tag | default(lookup('env', 'IMAGE_TAG') | default('docker.io/coffee-app:latest')) }}"
+    deploy_environment: "{{ deploy_environment | default(lookup('env', 'DEPLOY_ENVIRONMENT') | default('testing')) }}"
+    deploy_port: "{{ deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')) }}"
+
+  tasks:
+    - name: "Ensure pip is installed"
+      become: yes
+      apt:
+        name: python3-pip
+        state: present
+        update_cache: yes
+      when: ansible_os_family == "Debian"
+      ignore_errors: yes
+
+    - name: "Ensure Docker network exists"
+      community.docker.docker_network:
+        name: "{{ docker_network }}"
+        state: present
+
+    - name: "Login to Docker registry"
+      community.docker.docker_login:
+        registry_url: "{{ docker_registry }}"
+        username: "{{ docker_username }}"
+        password: "{{ docker_token }}"
+
+    - name: "Pull Docker image"
+      community.docker.docker_image:
+        name: "{{ image_tag }}"
+        source: pull
+        state: present
+      register: image_pull
+
+    - name: "Stop existing container on port {{ deploy_port }}"
+      shell: |
+        # Stop all containers with coffee-app label regardless of environment
+        docker ps -aq -f "label=app=coffee-app" | xargs -r docker stop
+        # Also stop any container using port {{ deploy_port }}
+        CONTAINER=$(docker ps -aq --filter "expose={{ deploy_port }}")
+        if [ -n "$CONTAINER" ]; then
+          docker stop "$CONTAINER" || true
+        fi
+        # Remove all stopped coffee-app containers
+        docker ps -aq -f "label=app=coffee-app" | xargs -r docker rm
+      ignore_errors: yes
+
+    - name: "Wait for port {{ deploy_port }} to be released"
+      shell: |
+        MAX_ATTEMPTS=15
+        ATTEMPT=0
+        while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+          # Check if any container is using this port
+          CONTAINER_COUNT=$(docker ps -q --filter "expose={{ deploy_port }}" | wc -l)
+          if [ "$CONTAINER_COUNT" -eq 0 ]; then
+            echo "Port {{ deploy_port }} is now free (attempt $((ATTEMPT+1))/$MAX_ATTEMPTS)"
+            exit 0
+          fi
+          ATTEMPT=$((ATTEMPT + 1))
+          echo "Port {{ deploy_port }} still in use, waiting... (attempt $ATTEMPT/$MAX_ATTEMPTS)"
+          sleep 1
+        done
+        echo "ERROR: Port {{ deploy_port }} still occupied after $MAX_ATTEMPTS attempts"
+        exit 1
+      register: port_check
+      failed_when: port_check.rc != 0
+
+    - name: "Deploy container for {{ deploy_environment }}"
+      community.docker.docker_container:
+        name: "coffee-{{ deploy_environment }}-{{ ansible_date_time.iso8601_basic_short }}"
+        image: "{{ image_tag }}"
+        state: started
+        restart_policy: always
+        ports:
+          - "{{ deploy_port }}:3000"
+        env:
+          PORT: "3000"
+          DEPLOY_ENVIRONMENT: "{{ deploy_environment | string }}"
+        networks:
+          - name: "{{ docker_network }}"
+        labels:
+          app: coffee-app
+          deploy_environment: "{{ deploy_environment | string }}"
+          deployed_at: "{{ ansible_date_time.iso8601 }}"
+        recreate: yes
+      register: container_deploy
+
+    - name: "Wait for container to start"
+      pause:
+        seconds: 2
+
+    - name: "Health check: Verify container is healthy"
+      shell: |
+        for i in $(seq 1 {{ health_check_retries }});
+        do
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:{{ deploy_port }}/health)
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "Health check passed on attempt $i"
+            exit 0
+          fi
+          echo "Health check attempt $i failed (HTTP $HTTP_CODE), retrying..."
+          sleep {{ health_check_delay }}
+        done
+        echo "Health checks failed after {{ health_check_retries }} attempts"
+        exit 1
+      retries: 1
+      register: health_check
+      failed_when: health_check.rc != 0
+
+    - name: "Save deployment metadata"
+      copy:
+        content: |
+          deploy_environment: {{ deploy_environment }}
+          port: {{ deploy_port }}
+          image: {{ image_tag }}
+          deployed_at: {{ ansible_date_time.iso8601 }}
+          host: {{ inventory_hostname }}
+          deployed_by: ansible
+        dest: "/tmp/coffee-app-{{ deploy_environment }}-metadata.json"
+      delegate_to: localhost
+      run_once: true
+      ignore_errors: yes
