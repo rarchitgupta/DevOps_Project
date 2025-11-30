@@ -54,3 +54,39 @@ jobs:
           done
           echo "✗ Deployment failed - health check did not pass"
           exit 1
+
+      - name: Generate deployment summary
+        if: always()
+        run: |
+          if [ -f /tmp/deployment_metadata_testing.json ]; then
+            cat /tmp/deployment_metadata_testing.json
+          else
+            echo "Metadata file not found"
+          fi
+
+      - name: Report deployment status
+        if: always()
+        run: |
+          METADATA_FILE="/tmp/deployment_metadata_testing.json"
+          if [ -f "$METADATA_FILE" ]; then
+            DEPLOYED_AT=$(jq -r '.deployed_at' "$METADATA_FILE")
+            COMMIT=$(jq -r '.commit_sha' "$METADATA_FILE" | cut -c1-7)
+            IMAGE=$(jq -r '.image_tag' "$METADATA_FILE")
+            HEALTH=$(jq -r '.health_status' "$METADATA_FILE")
+            
+            cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Testing Deployment Report
+
+          | Field | Value |
+          |-------|-------|
+          | **Environment** | Testing |
+          | **Status** | $HEALTH |
+          | **Port** | 3003 |
+          | **Image** | $IMAGE |
+          | **Commit** | $COMMIT |
+          | **Deployed** | $DEPLOYED_AT |
+          | **Health Endpoint** | http://localhost:3003/health |
+          EOF
+          else
+            echo "Metadata file not available - deployment may have failed"
+          fi
