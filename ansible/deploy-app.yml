@@ -37,12 +37,19 @@
         state: present
       register: image_pull
 
-    - name: "Stop existing container on port {{ deploy_port }}"
+    - name: "Stop all existing coffee-app containers for {{ deploy_environment }}"
       shell: |
-        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
-        if [ -n "$CONTAINER_ID" ]; then
-          docker stop "$CONTAINER_ID" || true
-          docker rm "$CONTAINER_ID" || true
+        docker ps -aq --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" | xargs -r docker stop
+        docker ps -aq --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" | xargs -r docker rm
+      ignore_errors: yes
+
+    - name: "Release port {{ deploy_port }} if it's in use"
+      shell: |
+        PIDS=$(lsof -ti :{{ deploy_port }} 2>/dev/null)
+        if [ -n "$PIDS" ]; then
+          echo "Killing processes on port {{ deploy_port }}: $PIDS"
+          echo "$PIDS" | xargs kill -9
+          sleep 1
         fi
       ignore_errors: yes
 
