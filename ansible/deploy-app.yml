@@ -48,8 +48,27 @@
         fi
         # Remove all stopped coffee-app containers
         docker ps -aq -f "label=app=coffee-app" | xargs -r docker rm
-        sleep 2
       ignore_errors: yes
+
+    - name: "Wait for port {{ deploy_port }} to be released"
+      shell: |
+        MAX_ATTEMPTS=15
+        ATTEMPT=0
+        while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+          # Check if any container is using this port
+          CONTAINER_COUNT=$(docker ps -q --filter "expose={{ deploy_port }}" | wc -l)
+          if [ "$CONTAINER_COUNT" -eq 0 ]; then
+            echo "Port {{ deploy_port }} is now free (attempt $((ATTEMPT+1))/$MAX_ATTEMPTS)"
+            exit 0
+          fi
+          ATTEMPT=$((ATTEMPT + 1))
+          echo "Port {{ deploy_port }} still in use, waiting... (attempt $ATTEMPT/$MAX_ATTEMPTS)"
+          sleep 1
+        done
+        echo "ERROR: Port {{ deploy_port }} still occupied after $MAX_ATTEMPTS attempts"
+        exit 1
+      register: port_check
+      failed_when: port_check.rc != 0
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
