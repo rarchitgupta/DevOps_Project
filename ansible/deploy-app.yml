@@ -37,44 +37,29 @@
         state: present
       register: image_pull
 
-    - name: "Stop existing container on port {{ deploy_port }}"
-      shell: |
-        echo "DEBUG: Looking for containers with labels app=coffee-app and deploy_environment={{ deploy_environment }}"
-        echo "DEBUG: Docker path: $(which docker)"
-        echo "DEBUG: Docker version:"
-        docker --version
-        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
-        echo "DEBUG: Found containers: $CONTAINER_ID"
-        if [ -n "$CONTAINER_ID" ]; then
-          echo "DEBUG: Stopping container $CONTAINER_ID"
-          docker stop "$CONTAINER_ID" || true
-          echo "DEBUG: Removing container $CONTAINER_ID"
-          docker rm "$CONTAINER_ID" || true
-        else
-          echo "DEBUG: No containers found to remove"
-        fi
-      ignore_errors: yes
-      register: cleanup_output
+    - name: "List all existing containers for {{ deploy_environment }}"
+      shell: docker ps -a --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" --format "{{.ID}}"
+      register: existing_containers
+      changed_when: false
 
-    - name: "Display cleanup output"
+    - name: "Debug: Show existing containers"
       debug:
-        var: cleanup_output.stdout_lines
+        msg: "Found containers: {{ existing_containers.stdout_lines }}"
 
-    - name: "Force remove any container bound to port {{ deploy_port }}"
+    - name: "Stop and remove existing {{ deploy_environment }} containers"
       shell: |
-        # Get all containers on the port
-        docker ps -a --format '{{.ID}} {{.Ports}}' | grep -E "0\.0\.0\.0:{{ deploy_port }}" | awk '{print $1}' | while read container_id; do
-          if [ -n "$container_id" ]; then
-            echo "DEBUG: Force removing container $container_id bound to port {{ deploy_port }}"
-            docker rm -f "$container_id" || true
-          fi
+        for container_id in {{ existing_containers.stdout }}; do
+          echo "DEBUG: Stopping container $container_id"
+          docker stop "$container_id" 2>&1 || true
+          echo "DEBUG: Removing container $container_id"
+          docker rm -f "$container_id" 2>&1 || true
         done
-      ignore_errors: yes
-      register: force_cleanup_output
+      when: existing_containers.stdout | length > 0
+      register: removal_result
 
-    - name: "Display force cleanup output"
+    - name: "Debug: Show removal results"
       debug:
-        var: force_cleanup_output.stdout_lines
+        var: removal_result
 
     - name: "Wait for port {{ deploy_port }} to be fully released"
       wait_for:
@@ -87,6 +72,23 @@
     - name: "Display port wait result"
       debug:
         var: port_wait
+
+    - name: "Final verification: Port {{ deploy_port }} is free"
+      shell: |
+        if ! netstat -tln | grep -q ":{{ deploy_port }} "; then
+          echo "✓ Port {{ deploy_port }} is free"
+          exit 0
+        else
+          echo "✗ Port {{ deploy_port }} is still in use"
+          netstat -tln | grep ":{{ deploy_port }}"
+          exit 1
+        fi
+      ignore_errors: yes
+      register: port_check
+
+    - name: "Debug: Port check result"
+      debug:
+        var: port_check
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
