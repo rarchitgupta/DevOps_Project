@@ -37,20 +37,22 @@
         state: present
       register: image_pull
 
-    - name: "Get containers for {{ deploy_environment }} environment"
-      community.docker.docker_container_info:
-        filters:
-          label:
-            - "app=coffee-app"
-            - "deploy_environment={{ deploy_environment }}"
-      register: existing_containers
-
-    - name: "Stop and remove existing {{ deploy_environment }} containers"
-      community.docker.docker_container:
-        name: "{{ item.Id }}"
-        state: absent
-        force_kill: yes
-      loop: "{{ existing_containers.containers }}"
+    - name: "Stop existing container on port {{ deploy_port }}"
+      shell: |
+        echo "DEBUG: Looking for containers with labels app=coffee-app and deploy_environment={{ deploy_environment }}"
+        echo "DEBUG: Docker path: $(which docker)"
+        echo "DEBUG: Docker version:"
+        docker --version
+        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
+        echo "DEBUG: Found containers: $CONTAINER_ID"
+        if [ -n "$CONTAINER_ID" ]; then
+          echo "DEBUG: Stopping container $CONTAINER_ID"
+          docker stop "$CONTAINER_ID" || true
+          echo "DEBUG: Removing container $CONTAINER_ID"
+          docker rm "$CONTAINER_ID" || true
+        else
+          echo "DEBUG: No containers found to remove"
+        fi
       ignore_errors: yes
 
     - name: "Wait for port {{ deploy_port }} to be released"
