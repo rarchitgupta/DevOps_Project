@@ -8,7 +8,6 @@
     image_tag: "{{ image_tag | default(lookup('env', 'IMAGE_TAG') | default('docker.io/coffee-app:latest')) }}"
     deploy_environment: "{{ deploy_environment | default(lookup('env', 'DEPLOY_ENVIRONMENT') | default('testing')) }}"
     deploy_port: "{{ deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')) }}"
-    deploy_slot: "{{ deploy_slot | default('primary') }}"
 
   tasks:
     - name: "Ensure pip is installed"
@@ -79,7 +78,6 @@
         labels:
           app: coffee-app
           deploy_environment: "{{ deploy_environment | string }}"
-          deploy_slot: "{{ deploy_slot | string }}"
           deployed_at: "{{ ansible_date_time.iso8601 }}"
         recreate: yes
       register: container_deploy
