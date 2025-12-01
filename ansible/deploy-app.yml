@@ -38,7 +38,7 @@
       register: image_pull
 
     - name: "Get containers for {{ deploy_environment }} environment"
-      community.docker.docker_containers_info:
+      community.docker.docker_container_info:
         filters:
           label:
             - "app=coffee-app"
