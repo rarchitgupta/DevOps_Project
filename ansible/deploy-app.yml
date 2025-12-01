@@ -37,6 +37,13 @@
         state: present
       register: image_pull
 
+    - name: "Remove existing container for {{ deploy_environment }}"
+      community.docker.docker_container:
+        name: "coffee-{{ deploy_environment }}"
+        state: absent
+        force_kill: yes
+      ignore_errors: yes
+
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
         name: "coffee-{{ deploy_environment }}"
