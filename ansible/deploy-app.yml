@@ -37,34 +37,16 @@
         state: present
       register: image_pull
 
-    - name: "Stop existing container on port {{ deploy_port }}"
-      shell: |
-        echo "DEBUG: Looking for containers with labels app=coffee-app and deploy_environment={{ deploy_environment }}"
-        echo "DEBUG: Docker path: $(which docker)"
-        echo "DEBUG: Docker version:"
-        docker --version
-        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
-        echo "DEBUG: Found containers: $CONTAINER_ID"
-        if [ -n "$CONTAINER_ID" ]; then
-          echo "DEBUG: Stopping container $CONTAINER_ID"
-          docker stop "$CONTAINER_ID" || true
-          echo "DEBUG: Removing container $CONTAINER_ID"
-          docker rm "$CONTAINER_ID" || true
-        else
-          echo "DEBUG: No containers found to remove"
-        fi
+    - name: "Remove existing container for {{ deploy_environment }}"
+      community.docker.docker_container:
+        name: "coffee-{{ deploy_environment }}"
+        state: absent
+        force_kill: yes
       ignore_errors: yes
-
-    - name: "Wait for port {{ deploy_port }} to be released"
-      wait_for:
-        port: "{{ deploy_port }}"
-        state: drained
-        delay: 1
-        timeout: 15
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
-        name: "coffee-{{ deploy_environment }}-{{ ansible_date_time.iso8601_basic_short }}"
+        name: "coffee-{{ deploy_environment }}"
         image: "{{ image_tag }}"
         state: started
         restart_policy: always
@@ -79,7 +61,6 @@
           app: coffee-app
           deploy_environment: "{{ deploy_environment | string }}"
           deployed_at: "{{ ansible_date_time.iso8601 }}"
-        recreate: yes
       register: container_deploy
 
     - name: "Wait for container to start"
