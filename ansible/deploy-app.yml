@@ -54,13 +54,39 @@
           echo "DEBUG: No containers found to remove"
         fi
       ignore_errors: yes
+      register: cleanup_output
 
-    - name: "Wait for port {{ deploy_port }} to be released"
+    - name: "Display cleanup output"
+      debug:
+        var: cleanup_output.stdout_lines
+
+    - name: "Force remove any container bound to port {{ deploy_port }}"
+      shell: |
+        # Get all containers on the port
+        docker ps -a --format '{{.ID}} {{.Ports}}' | grep -E "0\.0\.0\.0:{{ deploy_port }}" | awk '{print $1}' | while read container_id; do
+          if [ -n "$container_id" ]; then
+            echo "DEBUG: Force removing container $container_id bound to port {{ deploy_port }}"
+            docker rm -f "$container_id" || true
+          fi
+        done
+      ignore_errors: yes
+      register: force_cleanup_output
+
+    - name: "Display force cleanup output"
+      debug:
+        var: force_cleanup_output.stdout_lines
+
+    - name: "Wait for port {{ deploy_port }} to be fully released"
       wait_for:
         port: "{{ deploy_port }}"
         state: drained
-        delay: 1
-        timeout: 15
+        delay: 2
+        timeout: 30
+      register: port_wait
+
+    - name: "Display port wait result"
+      debug:
+        var: port_wait
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
