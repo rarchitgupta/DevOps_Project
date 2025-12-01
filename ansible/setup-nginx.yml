@@ -1,73 +1,61 @@
 ---
-- name: Setup Nginx for Blue-Green Deployment
+- name: Setup Nginx Proxy via Docker for Blue-Green Deployment
   hosts: production
-  become: yes
-  vars:
-    nginx_user: www-data
-    nginx_group: www-data
+  become: no
+  gather_facts: yes
 
   tasks:
-    - name: "Install Nginx"
-      apt:
-        name: nginx
+    - name: "Remove existing nginx container if it exists"
+      community.docker.docker_container:
+        name: "nginx-proxy"
+        state: absent
+        force_kill: yes
+      ignore_errors: yes
+
+    - name: "Build Nginx Docker image"
+      community.docker.docker_image:
+        name: nginx-proxy
+        build:
+          path: /workspace
+          dockerfile: .github/docker/Dockerfile.nginx
+        source: build
         state: present
-        update_cache: yes
 
-    - name: "Start and enable Nginx"
-      service:
-        name: nginx
-        enabled: true
+    - name: "Run Nginx reverse proxy container"
+      community.docker.docker_container:
+        name: "nginx-proxy"
+        image: "nginx-proxy:latest"
         state: started
+        restart_policy: always
+        ports:
+          - "80:80"
+        networks:
+          - name: "coffee-network"
+        labels:
+          app: nginx-proxy
+          deployed_at: "{{ ansible_date_time.iso8601 }}"
 
-    - name: "Configure Nginx to proxy to coffee app on port 3000"
-      copy:
-        dest: /etc/nginx/sites-available/default
-        content: |
-          upstream coffee_backend {
-            server localhost:3000;
-          }
+    - name: "Wait for Nginx to be ready"
+      pause:
+        seconds: 2
 
-          server {
-            listen 80 default_server;
-            listen [::]:80 default_server;
+    - name: "Health check: Verify Nginx is responding"
+      shell: |
+        for i in $(seq 1 10);
+        do
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost/health)
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "Nginx health check passed on attempt $i"
+            exit 0
+          fi
+          echo "Nginx health check attempt $i failed (HTTP $HTTP_CODE), retrying..."
+          sleep 3
+        done
+        echo "Nginx health checks failed after 10 attempts"
+        exit 1
+      register: nginx_health
+      failed_when: nginx_health.rc != 0
 
-            server_name _;
-
-            location / {
-              proxy_pass http://coffee_backend;
-              proxy_http_version 1.1;
-              proxy_set_header Upgrade $http_upgrade;
-              proxy_set_header Connection 'upgrade';
-              proxy_set_header Host $host;
-              proxy_set_header X-Real-IP $remote_addr;
-              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-              proxy_set_header X-Forwarded-Proto $scheme;
-              proxy_cache_bypass $http_upgrade;
-              
-              proxy_connect_timeout 60s;
-              proxy_send_timeout 60s;
-              proxy_read_timeout 60s;
-            }
-
-            location /health {
-              proxy_pass http://coffee_backend/health;
-              proxy_set_header Host $host;
-              access_log off;
-            }
-          }
-      notify: Restart nginx
-
-    - name: "Test Nginx configuration"
-      shell: nginx -t
-      register: nginx_test
-      changed_when: false
-
-    - name: "Display Nginx test result"
+    - name: "Report Nginx setup status"
       debug:
-        msg: "{{ nginx_test.stderr }}"
-
-  handlers:
-    - name: Restart nginx
-      service:
-        name: nginx
-        state: restarted
+        msg: "Nginx reverse proxy is ready and responding on port 80"
