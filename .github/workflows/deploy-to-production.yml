@@ -31,6 +31,7 @@ jobs:
 
       - name: Create Ansible vars file
         run: |
+          mkdir -p ./ansible-vars
           cat > ./ansible-vars/production.yml <<'EOF'
           ---
           deploy_environment: production
