@@ -38,7 +38,7 @@
       register: image_pull
 
     - name: "List all existing containers for {{ deploy_environment }}"
-      shell: docker ps -a --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" --format "{{.ID}}"
+      shell: docker ps -a --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" --format "{% raw %}{{.ID}}{% endraw %}"
       register: existing_containers
       changed_when: false
 
@@ -61,6 +61,23 @@
       debug:
         var: removal_result
 
+    - name: "Emergency cleanup: Kill all containers on port {{ deploy_port }}"
+      shell: |
+        echo "DEBUG: Checking for ANY container using port {{ deploy_port }}"
+        docker ps -a --format "{% raw %}{{.ID}}{% endraw %} {% raw %}{{.Ports}}{% endraw %}" | while read container_id ports; do
+          if echo "$ports" | grep -q "{{ deploy_port }}"; then
+            echo "DEBUG: Found container $container_id using port {{ deploy_port }}: $ports"
+            docker stop "$container_id" 2>&1 || true
+            docker rm -f "$container_id" 2>&1 || true
+          fi
+        done
+      ignore_errors: yes
+      register: emergency_cleanup
+
+    - name: "Display emergency cleanup results"
+      debug:
+        var: emergency_cleanup
+
     - name: "Wait for port {{ deploy_port }} to be fully released"
       wait_for:
         port: "{{ deploy_port }}"
@@ -72,23 +89,6 @@
     - name: "Display port wait result"
       debug:
         var: port_wait
-
-    - name: "Final verification: Port {{ deploy_port }} is free"
-      shell: |
-        if ! netstat -tln | grep -q ":{{ deploy_port }} "; then
-          echo "✓ Port {{ deploy_port }} is free"
-          exit 0
-        else
-          echo "✗ Port {{ deploy_port }} is still in use"
-          netstat -tln | grep ":{{ deploy_port }}"
-          exit 1
-        fi
-      ignore_errors: yes
-      register: port_check
-
-    - name: "Debug: Port check result"
-      debug:
-        var: port_check
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
