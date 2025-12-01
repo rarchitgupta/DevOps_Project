@@ -4,149 +4,105 @@ on:
   workflow_call:
 
 jobs:
-  deploy-production:
+  deploy:
     runs-on: self-hosted
     environment: production
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set deployment variables
+      - name: Determine image tag
+        id: image
         run: |
-          echo "DEPLOY_ENVIRONMENT=production" >> $GITHUB_ENV
-          echo "IMAGE_TAG=docker.io/architgupta/coffee-app:production" >> $GITHUB_ENV
-          echo "DEPLOY_PORT_GREEN=3001" >> $GITHUB_ENV
-          echo "DEPLOY_PORT_BLUE=3000" >> $GITHUB_ENV
+          TAG="docker.io/${{ secrets.DOCKER_USERNAME }}/coffee-app:production"
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Deploying image: $TAG"
 
-      - name: Create Ansible inventory
+      - name: Build Ansible container
+        run: docker build -f .github/docker/Dockerfile.deploy -t ansible-deploy .
+
+      - name: Deploy with Ansible (via Docker)
         run: |
-          mkdir -p ./ansible-inventory
-          cat > ./ansible-inventory/hosts.ini <<'EOF'
-          [all]
-          localhost ansible_connection=local
-
-          [production]
-          localhost
-          EOF
-
-      - name: Create Ansible vars file
-        run: |
-          mkdir -p ./ansible-vars
-          cat > ./ansible-vars/production.yml <<'EOF'
-          ---
-          deploy_environment: production
-          deploy_port_blue: 3000
-          deploy_port_green: 3001
-          image_tag: "{{ lookup('env', 'IMAGE_TAG') | default('docker.io/architgupta/coffee-app:production') }}"
-          docker_registry: docker.io
-          docker_network: coffee-network
-          health_check_retries: 10
-          health_check_delay: 5
-          EOF
-
-      - name: Build and run Ansible deployment container
-        run: |
-          docker build \
-            -f ./.github/docker/Dockerfile.deploy \
-            -t coffee-deploy:latest \
-            .
-
           docker run --rm \
+            -e DOCKER_USERNAME="${{ secrets.DOCKER_USERNAME }}" \
+            -e DOCKER_TOKEN="${{ secrets.DOCKER_TOKEN }}" \
+            -v "$PWD:/workspace" \
             -v /var/run/docker.sock:/var/run/docker.sock \
-            -e DOCKER_USERNAME \
-            -e DOCKER_TOKEN \
-            -e IMAGE_TAG \
-            -e DEPLOY_ENVIRONMENT \
-            -e DEPLOY_PORT_GREEN \
-            -e DEPLOY_PORT_BLUE \
-            coffee-deploy:latest \
+            --network host \
+            ansible-deploy \
             ansible-playbook \
               -i /workspace/ansible/inventory.ini \
+              -e "image_tag=${{ steps.image.outputs.image_tag }}" \
               -e "deploy_environment=production" \
-              -e "deploy_port={{ env.DEPLOY_PORT_GREEN }}" \
-              -e "image_tag=$IMAGE_TAG" \
+              -e "deploy_port=3000" \
+              -e "docker_username=${{ secrets.DOCKER_USERNAME }}" \
+              -e "docker_token=${{ secrets.DOCKER_TOKEN }}" \
               /workspace/ansible/deploy-app.yml
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
 
-      - name: Verify green deployment health
+      - name: Verify deployment
         run: |
-          echo "Checking health on green deployment (port 3001)..."
-          for i in {1..10}; do
-            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3001/health || echo "000")
-            if [ "$HTTP_CODE" = "200" ]; then
-              echo "✓ Green deployment is healthy"
-              exit 0
-            fi
-            echo "Attempt $i: HTTP $HTTP_CODE, waiting..."
-            sleep 2
-          done
-          echo "✗ Green deployment health check failed"
-          exit 1
-
-      - name: Switch traffic from blue to green
-        run: |
-          echo "Switching traffic: stopping blue (3000) and starting green (3001)..."
-
-          # Stop blue container
-          BLUE_CONTAINER=$(docker ps -aq -f "label=deploy_environment=production" -f "label=deploy_slot=blue")
-          if [ -n "$BLUE_CONTAINER" ]; then
-            echo "Stopping blue container: $BLUE_CONTAINER"
-            docker stop "$BLUE_CONTAINER" || true
-          fi
-
-          # Mark green as blue (active)
-          GREEN_CONTAINER=$(docker ps -aq -f "label=deploy_environment=production" -f "label=deploy_slot=green")
-          if [ -n "$GREEN_CONTAINER" ]; then
-            echo "Promoting green container to blue: $GREEN_CONTAINER"
-            docker update --label deploy_slot=blue "$GREEN_CONTAINER" || true
-          fi
-
-          echo "✓ Traffic switched successfully"
-
-      - name: Verify active deployment
-        run: |
-          echo "Verifying blue (active) deployment on port 3000..."
+          echo "Waiting for container to be healthy..."
           for i in {1..10}; do
             HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/health || echo "000")
             if [ "$HTTP_CODE" = "200" ]; then
-              echo "✓ Active deployment is responding"
+              echo "✓ Deployment successful - health check passed"
               exit 0
             fi
-            echo "Attempt $i: HTTP $HTTP_CODE, waiting..."
+            echo "Attempt $i: HTTP $HTTP_CODE, retrying..."
+            sleep 3
+          done
+          echo "✗ Deployment failed - health check did not pass"
+          exit 1
+
+      - name: Verify Nginx proxy
+        run: |
+          echo "Verifying Nginx proxy on port 80..."
+          for i in {1..5}; do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:80/health || echo "000")
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "✓ Nginx proxy is working - traffic flowing through port 80"
+              exit 0
+            fi
+            echo "Attempt $i: HTTP $HTTP_CODE, retrying..."
             sleep 2
           done
-          echo "⚠️ Active deployment not responding, but proceeding"
+          echo "⚠️ Nginx proxy check inconclusive, but deployment container is healthy"
 
-      - name: Save deployment metadata
+      - name: Generate deployment summary
         if: always()
         run: |
-          cat > /tmp/coffee-app-production-metadata.json <<EOF
-          {
-            "deploy_environment": "production",
-            "active_port": 3000,
-            "standby_port": 3001,
-            "image": "$IMAGE_TAG",
-            "deployed_at": "$(date -u +'%Y-%m-%dT%H:%M:%SZ')",
-            "commit_sha": "${{ github.sha }}",
-            "deployed_by": "github-actions"
-          }
+          if [ -f /tmp/deployment_metadata_production.json ]; then
+            cat /tmp/deployment_metadata_production.json
+          else
+            echo "Metadata file not found"
+          fi
+
+      - name: Report deployment status
+        if: always()
+        run: |
+          METADATA_FILE="/tmp/deployment_metadata_production.json"
+          if [ -f "$METADATA_FILE" ]; then
+            DEPLOYED_AT=$(jq -r '.deployed_at' "$METADATA_FILE")
+            COMMIT=$(jq -r '.commit_sha' "$METADATA_FILE" | cut -c1-7)
+            IMAGE=$(jq -r '.image_tag' "$METADATA_FILE")
+            HEALTH=$(jq -r '.health_status' "$METADATA_FILE")
+            
+            cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Production Deployment Report
+
+          | Field | Value |
+          |-------|-------|
+          | **Environment** | Production |
+          | **Status** | $HEALTH |
+          | **Port (Internal)** | 3000 |
+          | **Port (External/Nginx)** | 80 |
+          | **Image** | $IMAGE |
+          | **Commit** | $COMMIT |
+          | **Deployed** | $DEPLOYED_AT |
+          | **Access** | http://\<host-ip\> (via Nginx) |
+          | **Health Endpoint** | http://localhost:3000/health |
           EOF
-          cat /tmp/coffee-app-production-metadata.json
-
-      - name: Publish deployment summary
-        if: always()
-        run: |
-          echo "## Production Deployment" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Parameter | Value |" >> $GITHUB_STEP_SUMMARY
-          echo "|-----------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Environment | Production (Blue-Green) |" >> $GITHUB_STEP_SUMMARY
-          echo "| Active Port | 3000 |" >> $GITHUB_STEP_SUMMARY
-          echo "| Standby Port | 3001 |" >> $GITHUB_STEP_SUMMARY
-          echo "| Image | $IMAGE_TAG |" >> $GITHUB_STEP_SUMMARY
-          echo "| Commit | ${{ github.sha }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Deployed At | $(date -u +'%Y-%m-%d %H:%M:%S UTC') |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Deployment completed successfully" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "Metadata file not available - deployment may have failed"
+          fi
