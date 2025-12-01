@@ -5,11 +5,6 @@
   vars:
     nginx_user: www-data
     nginx_group: www-data
-    nginx_config_dir: /etc/nginx
-    nginx_sites_enabled: "{{ nginx_config_dir }}/sites-enabled"
-    nginx_sites_available: "{{ nginx_config_dir }}/sites-available"
-    upstream_config: /etc/nginx/upstream.conf
-    coffee_upstream_addr: localhost
 
   tasks:
     - name: "Install Nginx"
@@ -18,56 +13,37 @@
         state: present
         update_cache: yes
 
-    - name: "Ensure Nginx directories exist"
-      file:
-        path: "{{ item }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-      loop:
-        - "{{ nginx_config_dir }}"
-        - "{{ nginx_sites_enabled }}"
-        - "{{ nginx_sites_available }}"
+    - name: "Start and enable Nginx"
+      service:
+        name: nginx
+        enabled: true
+        state: started
 
-    - name: "Create upstream configuration file (initially pointing to blue/3000)"
+    - name: "Configure Nginx to proxy to coffee app on port 3000"
       copy:
+        dest: /etc/nginx/sites-available/default
         content: |
-          # Upstream configuration for coffee app
-          # This file is dynamically updated during blue-green deployments
           upstream coffee_backend {
-            server {{ coffee_upstream_addr }}:3000;
+            server localhost:3000;
           }
-        dest: "{{ upstream_config }}"
-        owner: root
-        group: root
-        mode: "0644"
 
-    - name: "Add upstream include to main nginx.conf"
-      lineinfile:
-        path: "{{ nginx_config_dir }}/nginx.conf"
-        line: "include {{ upstream_config }};"
-        insertbefore: "^http {"
-        state: present
-
-    - name: "Create Nginx virtual host configuration"
-      copy:
-        content: |
-          # Coffee App Server Configuration
           server {
             listen 80 default_server;
             listen [::]:80 default_server;
-            
+
             server_name _;
 
             location / {
               proxy_pass http://coffee_backend;
+              proxy_http_version 1.1;
+              proxy_set_header Upgrade $http_upgrade;
+              proxy_set_header Connection 'upgrade';
               proxy_set_header Host $host;
               proxy_set_header X-Real-IP $remote_addr;
               proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
               proxy_set_header X-Forwarded-Proto $scheme;
+              proxy_cache_bypass $http_upgrade;
               
-              # Connection settings
               proxy_connect_timeout 60s;
               proxy_send_timeout 60s;
               proxy_read_timeout 60s;
@@ -79,24 +55,7 @@
               access_log off;
             }
           }
-        dest: "{{ nginx_sites_available }}/coffee-app"
-        owner: root
-        group: root
-        mode: "0644"
-
-    - name: "Enable coffee-app site"
-      file:
-        src: "{{ nginx_sites_available }}/coffee-app"
-        dest: "{{ nginx_sites_enabled }}/coffee-app"
-        state: link
-        owner: root
-        group: root
-
-    - name: "Disable default Nginx site"
-      file:
-        path: "{{ nginx_sites_enabled }}/default"
-        state: absent
-      notify: reload nginx
+      notify: Restart nginx
 
     - name: "Test Nginx configuration"
       shell: nginx -t
@@ -107,24 +66,8 @@
       debug:
         msg: "{{ nginx_test.stderr }}"
 
-    - name: "Start and enable Nginx"
-      systemd:
-        name: nginx
-        state: started
-        enabled: yes
-        daemon_reload: yes
-
-    - name: "Verify Nginx is running"
-      shell: systemctl is-active nginx
-      register: nginx_status
-      changed_when: false
-
-    - name: "Display Nginx status"
-      debug:
-        msg: "Nginx is {{ nginx_status.stdout }}"
-
   handlers:
-    - name: reload nginx
-      systemd:
+    - name: Restart nginx
+      service:
         name: nginx
-        state: reloaded
+        state: restarted
