@@ -38,7 +38,11 @@
       register: image_pull
 
     - name: "List all existing containers for {{ deploy_environment }}"
-      shell: docker ps -a --filter "label=app=coffee-app" --filter "label=deploy_environment={{ deploy_environment }}" --format "{% raw %}{{.ID}}{% endraw %}"
+      shell: |
+        docker ps -a \
+          --filter "label=app=coffee-app" \
+          --filter "label=deploy_environment={{ deploy_environment }}" \
+          --quiet
       register: existing_containers
       changed_when: false
 
@@ -64,9 +68,9 @@
     - name: "Emergency cleanup: Kill all containers on port {{ deploy_port }}"
       shell: |
         echo "DEBUG: Checking for ANY container using port {{ deploy_port }}"
-        docker ps -a --format "{% raw %}{{.ID}}{% endraw %} {% raw %}{{.Ports}}{% endraw %}" | while read container_id ports; do
-          if echo "$ports" | grep -q "{{ deploy_port }}"; then
-            echo "DEBUG: Found container $container_id using port {{ deploy_port }}: $ports"
+        docker ps -a --no-trunc | grep {{ deploy_port }} | awk '{print $1}' | while read container_id; do
+          if [ -n "$container_id" ]; then
+            echo "DEBUG: Found container $container_id using port {{ deploy_port }}"
             docker stop "$container_id" 2>&1 || true
             docker rm -f "$container_id" 2>&1 || true
           fi
