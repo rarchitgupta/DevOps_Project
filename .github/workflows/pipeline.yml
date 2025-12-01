@@ -32,14 +32,14 @@ jobs:
     uses: ./.github/workflows/deploy-to-staging.yml
     secrets: inherit
 
-  setup-production-infra:
+  deploy-production:
     needs: build
     if: startsWith(github.ref, 'refs/heads/release/') && github.event_name == 'push'
-    uses: ./.github/workflows/setup-production-infrastructure.yml
+    uses: ./.github/workflows/deploy-to-production.yml
     secrets: inherit
 
-  deploy-production:
-    needs: setup-production-infra
+  setup-production-infra:
+    needs: deploy-production
     if: startsWith(github.ref, 'refs/heads/release/') && github.event_name == 'push'
-    uses: ./.github/workflows/deploy-to-production.yml
+    uses: ./.github/workflows/setup-production-infrastructure.yml
     secrets: inherit
