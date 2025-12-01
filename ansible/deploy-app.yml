@@ -37,15 +37,30 @@
         state: present
       register: image_pull
 
-    - name: "Remove old {{ deploy_environment }} containers"
+    - name: "Get all running containers with app=coffee-app label"
+      community.docker.docker_container_info:
+        filters:
+          label: "app=coffee-app"
+      register: existing_containers
+
+    - name: "Debug: Show existing containers"
+      debug:
+        msg: "Found {{ existing_containers.containers | length }} containers: {{ existing_containers.containers | map(attribute='Name') | list }}"
+
+    - name: "Stop and remove existing {{ deploy_environment }} containers by label"
       community.docker.docker_container:
-        name: "{{ item }}"
+        name: "{{ item.Name | regex_replace('^/', '') }}"
         state: absent
         force_kill: yes
-      loop:
-        - "coffee-{{ deploy_environment }}-old"
-        - "coffee-{{ deploy_environment }}-prev"
-      ignore_errors: yes
+      loop: "{{ existing_containers.containers }}"
+      when:
+        - item.Labels.deploy_environment is defined
+        - item.Labels.deploy_environment == deploy_environment
+      register: removal_result
+
+    - name: "Debug: Show removal results"
+      debug:
+        msg: "Removed {{ removal_result.results | length }} container(s)"
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
