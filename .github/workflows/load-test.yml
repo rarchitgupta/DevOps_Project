@@ -1,0 +1,83 @@
+name: Load Test Staging
+
+on:
+  workflow_call:
+
+jobs:
+  load-test:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up k6
+        run: |
+          which k6 || (curl https://github.com/grafana/k6/releases/download/v0.49.0/k6-v0.49.0-linux-amd64.tar.gz -L | tar xvz -C /usr/local/bin/)
+          k6 version
+
+      - name: Wait for staging to be ready
+        run: |
+          echo "Waiting for staging endpoint to be ready..."
+          for i in {1..30}; do
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3002/health || echo "000")
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "✓ Staging is ready"
+              exit 0
+            fi
+            echo "Attempt $i: HTTP $HTTP_CODE, waiting..."
+            sleep 2
+          done
+          echo "✗ Staging endpoint did not become ready"
+          exit 1
+
+      - name: Run k6 load test
+        run: |
+          k6 run --vus 100 --duration 30s --out json=load-test-results.json /dev/stdin <<'EOF'
+          import http from 'k6/http';
+          import { check, group } from 'k6';
+          
+          export const options = {
+            thresholds: {
+              'http_req_duration': ['p(95)<500'],
+              'http_req_failed': ['rate<0.05'],
+            },
+          };
+          
+          export default function () {
+            group('GET /coffees', function () {
+              const res = http.get('http://localhost:3002/coffees');
+              check(res, {
+                'status is 200': (r) => r.status === 200,
+                'response time < 500ms': (r) => r.timings.duration < 500,
+              });
+            });
+          }
+          EOF
+
+      - name: Parse and report load test results
+        if: always()
+        run: |
+          echo "## 📊 Load Test Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          if [ -f load-test-results.json ]; then
+            # Extract key metrics from k6 JSON output
+            TOTAL_REQS=$(jq '[.metrics[] | select(.type == "http_reqs") | .data.values.count] | add // 0' load-test-results.json)
+            FAILED_REQS=$(jq '[.metrics[] | select(.type == "http_req_failed") | .data.values.count] | add // 0' load-test-results.json)
+            AVG_DURATION=$(jq '[.metrics[] | select(.type == "http_req_duration") | .data.values.value] | (add / length | round)' load-test-results.json || echo "N/A")
+            
+            echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+            echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+            echo "| Total Requests | $TOTAL_REQS |" >> $GITHUB_STEP_SUMMARY
+            echo "| Failed Requests | $FAILED_REQS |" >> $GITHUB_STEP_SUMMARY
+            echo "| Avg Duration | ${AVG_DURATION}ms |" >> $GITHUB_STEP_SUMMARY
+            echo "| VUs (Concurrent Users) | 100 |" >> $GITHUB_STEP_SUMMARY
+            echo "| Duration | 30s |" >> $GITHUB_STEP_SUMMARY
+            echo "| Target | /coffees endpoint |" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "✅ Load test thresholds:" >> $GITHUB_STEP_SUMMARY
+            echo "- p95 latency < 500ms" >> $GITHUB_STEP_SUMMARY
+            echo "- Error rate < 5%" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "⚠️ No test results file found" >> $GITHUB_STEP_SUMMARY
+          fi

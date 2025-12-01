@@ -31,3 +31,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     uses: ./.github/workflows/deploy-to-staging.yml
     secrets: inherit
+
+  load-test:
+    needs: deploy-staging
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    uses: ./.github/workflows/load-test.yml
+    secrets: inherit
