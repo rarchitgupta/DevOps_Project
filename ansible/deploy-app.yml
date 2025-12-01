@@ -37,66 +37,19 @@
         state: present
       register: image_pull
 
-    - name: "List all existing containers for {{ deploy_environment }}"
-      shell: |
-        docker ps -a \
-          --filter "label=app=coffee-app" \
-          --filter "label=deploy_environment={{ deploy_environment }}" \
-          --quiet
-      register: existing_containers
-      changed_when: false
-
-    - name: "Debug: Show existing containers"
-      debug:
-        msg: "Found containers: {{ existing_containers.stdout_lines }}"
-
-    - name: "Stop and remove existing {{ deploy_environment }} containers"
-      shell: |
-        for container_id in {{ existing_containers.stdout }}; do
-          echo "DEBUG: Stopping container $container_id"
-          docker stop "$container_id" 2>&1 || true
-          echo "DEBUG: Removing container $container_id"
-          docker rm -f "$container_id" 2>&1 || true
-        done
-      when: existing_containers.stdout | length > 0
-      register: removal_result
-
-    - name: "Debug: Show removal results"
-      debug:
-        var: removal_result
-
-    - name: "Emergency cleanup: Kill all containers on port {{ deploy_port }}"
-      shell: |
-        echo "DEBUG: Checking for ANY container using port {{ deploy_port }}"
-        docker ps -a --no-trunc | grep {{ deploy_port }} | awk '{print $1}' | while read container_id; do
-          if [ -n "$container_id" ]; then
-            echo "DEBUG: Found container $container_id using port {{ deploy_port }}"
-            docker stop "$container_id" 2>&1 || true
-            docker rm -f "$container_id" 2>&1 || true
-          fi
-        done
+    - name: "Remove old {{ deploy_environment }} containers"
+      community.docker.docker_container:
+        name: "{{ item }}"
+        state: absent
+        force_kill: yes
+      loop:
+        - "coffee-{{ deploy_environment }}-old"
+        - "coffee-{{ deploy_environment }}-prev"
       ignore_errors: yes
-      register: emergency_cleanup
-
-    - name: "Display emergency cleanup results"
-      debug:
-        var: emergency_cleanup
-
-    - name: "Wait for port {{ deploy_port }} to be fully released"
-      wait_for:
-        port: "{{ deploy_port }}"
-        state: drained
-        delay: 2
-        timeout: 30
-      register: port_wait
-
-    - name: "Display port wait result"
-      debug:
-        var: port_wait
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
-        name: "coffee-{{ deploy_environment }}-{{ ansible_date_time.iso8601_basic_short }}"
+        name: "coffee-{{ deploy_environment }}"
         image: "{{ image_tag }}"
         state: started
         restart_policy: always
