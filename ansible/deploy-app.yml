@@ -37,65 +37,28 @@
         state: present
       register: image_pull
 
-    - name: "Show all containers before cleanup"
-      shell: |
-        echo "=== All containers before cleanup ==="
-        docker ps -a
-        echo ""
-        echo "=== Containers with coffee-app label ==="
-        docker ps -a --filter "label=app=coffee-app"
-      ignore_errors: yes
+    - name: "Get containers for {{ deploy_environment }} environment"
+      community.docker.docker_containers_info:
+        filters:
+          label:
+            - "app=coffee-app"
+            - "deploy_environment={{ deploy_environment }}"
+      register: existing_containers
 
-    - name: "Stop existing container on port {{ deploy_port }}"
-      shell: |
-        echo "=== Stopping all coffee-app containers ==="
-        STOPPED=$(docker ps -aq -f "label=app=coffee-app" | xargs -r docker stop)
-        if [ -n "$STOPPED" ]; then
-          echo "Stopped containers: $STOPPED"
-        else
-          echo "No containers to stop"
-        fi
-
-        echo ""
-        echo "=== Removing all stopped coffee-app containers ==="
-        REMOVED=$(docker ps -aq -f "label=app=coffee-app" | xargs -r docker rm)
-        if [ -n "$REMOVED" ]; then
-          echo "Removed containers: $REMOVED"
-        else
-          echo "No containers to remove"
-        fi
-
-        echo ""
-        echo "=== Containers after cleanup ==="
-        docker ps -a
+    - name: "Stop and remove existing {{ deploy_environment }} containers"
+      community.docker.docker_container:
+        name: "{{ item.Id }}"
+        state: absent
+        force_kill: yes
+      loop: "{{ existing_containers.containers }}"
       ignore_errors: yes
 
     - name: "Wait for port {{ deploy_port }} to be released"
-      shell: |
-        MAX_ATTEMPTS=20
-        ATTEMPT=0
-        echo "=== Waiting for port {{ deploy_port }} to be released ==="
-        while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-          # Check all running containers
-          echo "Attempt $((ATTEMPT+1))/$MAX_ATTEMPTS:"
-          docker ps -a --format "table {{.ID}}\t{{.Names}}\t{{.Ports}}\t{{.Status}}"
-          
-          # Check if any container is using this port
-          CONTAINER_COUNT=$(docker ps -q --filter "expose={{ deploy_port }}" | wc -l)
-          if [ "$CONTAINER_COUNT" -eq 0 ]; then
-            echo "✓ Port {{ deploy_port }} is now free"
-            exit 0
-          fi
-          
-          ATTEMPT=$((ATTEMPT + 1))
-          echo "⏳ Port {{ deploy_port }} still in use, waiting... (attempt $ATTEMPT/$MAX_ATTEMPTS)"
-          sleep 1
-        done
-        echo "✗ ERROR: Port {{ deploy_port }} still occupied after $MAX_ATTEMPTS attempts"
-        docker ps -a
-        exit 1
-      register: port_check
-      failed_when: port_check.rc != 0
+      wait_for:
+        port: "{{ deploy_port }}"
+        state: drained
+        delay: 1
+        timeout: 15
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
