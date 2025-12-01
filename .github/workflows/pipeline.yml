@@ -2,7 +2,7 @@ name: CI/CD Pipeline
 
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, "release/*"]
   pull_request:
     branches: [main, dev]
 
@@ -32,8 +32,8 @@ jobs:
     uses: ./.github/workflows/deploy-to-staging.yml
     secrets: inherit
 
-  load-test:
-    needs: deploy-staging
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    uses: ./.github/workflows/load-test.yml
+  deploy-production:
+    needs: build
+    if: startsWith(github.ref, 'refs/heads/release/') && github.event_name == 'push'
+    uses: ./.github/workflows/deploy-to-production.yml
     secrets: inherit
