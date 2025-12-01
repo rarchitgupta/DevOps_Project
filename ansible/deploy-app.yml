@@ -39,36 +39,28 @@
 
     - name: "Stop existing container on port {{ deploy_port }}"
       shell: |
-        # Stop all containers with coffee-app label regardless of environment
-        docker ps -aq -f "label=app=coffee-app" | xargs -r docker stop
-        # Also stop any container using port {{ deploy_port }}
-        CONTAINER=$(docker ps -aq --filter "expose={{ deploy_port }}")
-        if [ -n "$CONTAINER" ]; then
-          docker stop "$CONTAINER" || true
+        echo "DEBUG: Looking for containers with labels app=coffee-app and deploy_environment={{ deploy_environment }}"
+        echo "DEBUG: Docker path: $(which docker)"
+        echo "DEBUG: Docker version:"
+        docker --version
+        CONTAINER_ID=$(docker ps -aq -f "label=app=coffee-app" -f "label=deploy_environment={{ deploy_environment }}")
+        echo "DEBUG: Found containers: $CONTAINER_ID"
+        if [ -n "$CONTAINER_ID" ]; then
+          echo "DEBUG: Stopping container $CONTAINER_ID"
+          docker stop "$CONTAINER_ID" || true
+          echo "DEBUG: Removing container $CONTAINER_ID"
+          docker rm "$CONTAINER_ID" || true
+        else
+          echo "DEBUG: No containers found to remove"
         fi
-        # Remove all stopped coffee-app containers
-        docker ps -aq -f "label=app=coffee-app" | xargs -r docker rm
       ignore_errors: yes
 
     - name: "Wait for port {{ deploy_port }} to be released"
-      shell: |
-        MAX_ATTEMPTS=15
-        ATTEMPT=0
-        while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
-          # Check if any container is using this port
-          CONTAINER_COUNT=$(docker ps -q --filter "expose={{ deploy_port }}" | wc -l)
-          if [ "$CONTAINER_COUNT" -eq 0 ]; then
-            echo "Port {{ deploy_port }} is now free (attempt $((ATTEMPT+1))/$MAX_ATTEMPTS)"
-            exit 0
-          fi
-          ATTEMPT=$((ATTEMPT + 1))
-          echo "Port {{ deploy_port }} still in use, waiting... (attempt $ATTEMPT/$MAX_ATTEMPTS)"
-          sleep 1
-        done
-        echo "ERROR: Port {{ deploy_port }} still occupied after $MAX_ATTEMPTS attempts"
-        exit 1
-      register: port_check
-      failed_when: port_check.rc != 0
+      wait_for:
+        port: "{{ deploy_port }}"
+        state: drained
+        delay: 1
+        timeout: 15
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
