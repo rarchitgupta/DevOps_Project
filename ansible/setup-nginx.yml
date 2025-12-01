@@ -42,7 +42,13 @@
         owner: root
         group: root
         mode: "0644"
-      notify: reload nginx
+
+    - name: "Add upstream include to main nginx.conf"
+      lineinfile:
+        path: "{{ nginx_config_dir }}/nginx.conf"
+        line: "include {{ upstream_config }};"
+        insertbefore: "^http {"
+        state: present
 
     - name: "Create Nginx virtual host configuration"
       copy:
@@ -53,9 +59,6 @@
             listen [::]:80 default_server;
             
             server_name _;
-
-            # Include dynamic upstream configuration
-            include {{ upstream_config }};
 
             location / {
               proxy_pass http://coffee_backend;
@@ -80,7 +83,6 @@
         owner: root
         group: root
         mode: "0644"
-      notify: reload nginx
 
     - name: "Enable coffee-app site"
       file:
