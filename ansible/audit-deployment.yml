@@ -1,0 +1,44 @@
+---
+- name: Log Deployment Audit Information
+  hosts: production
+  gather_facts: no
+
+  vars:
+    audit_log_path: /tmp/deployment-audit.log
+
+  tasks:
+    - name: "Ensure audit log directory exists"
+      file:
+        path: "{{ audit_log_path | dirname }}"
+        state: directory
+        mode: "0755"
+
+    - name: "Append deployment audit entry"
+      lineinfile:
+        path: "{{ audit_log_path }}"
+        line: "{{ ansible_date_time.iso8601 }} | Deployer: {{ audit_deployer }} | SHA: {{ audit_sha }} | Environment: {{ audit_environment }} | Status: {{ audit_status }}"
+        create: yes
+        state: present
+        mode: "0644"
+
+    - name: "Display audit log entry"
+      debug:
+        msg: |
+          ✓ Deployment audit logged:
+          Timestamp: {{ ansible_date_time.iso8601 }}
+          Deployer: {{ audit_deployer }}
+          Git SHA: {{ audit_sha }}
+          Environment: {{ audit_environment }}
+          Status: {{ audit_status }}
+
+    - name: "Show recent audit entries (last 5)"
+      shell: tail -5 "{{ audit_log_path }}"
+      register: recent_audits
+      changed_when: false
+
+    - name: "Display recent audit history"
+      debug:
+        msg: |
+          Recent deployments (last 5):
+          {{ recent_audits.stdout }}
+

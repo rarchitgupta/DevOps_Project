@@ -93,3 +93,37 @@ jobs:
           - 🔀 **Nginx**: Routes traffic to current active color
           - 🔄 **Failover**: Automatic swap on health check failure
           EOF
+
+      - name: Create deployment audit log entry
+        if: always()
+        run: |
+          TIMESTAMP=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
+          DEPLOYER="${{ github.actor }}"
+          SHA="${{ github.sha }}"
+          ENVIRONMENT="production"
+          STATUS="${{ job.status }}"
+
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+
+          ### Deployment Audit Record
+          - **Timestamp**: $TIMESTAMP
+          - **Deployer**: $DEPLOYER
+          - **Git SHA**: $SHA
+          - **Environment**: $ENVIRONMENT
+          - **Status**: $STATUS
+          - **Workflow Run**: [Link](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          EOF
+
+          # Store audit log entry directly on production host via Ansible
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            --network host \
+            ansible-deploy \
+            ansible-playbook \
+              -i /workspace/ansible/inventory.ini \
+              -e "audit_timestamp=$TIMESTAMP" \
+              -e "audit_deployer=$DEPLOYER" \
+              -e "audit_sha=$SHA" \
+              -e "audit_environment=$ENVIRONMENT" \
+              -e "audit_status=$STATUS" \
+              /workspace/ansible/audit-deployment.yml || true
