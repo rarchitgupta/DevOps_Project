@@ -35,6 +35,14 @@
           app: nginx-proxy
           deployed_at: "{{ ansible_date_time.iso8601 }}"
 
+    - name: "Copy nginx config to container"
+      shell: docker cp /workspace/.github/docker/nginx.conf nginx-proxy:/etc/nginx/conf.d/default.conf
+      ignore_errors: yes
+
+    - name: "Reload Nginx configuration"
+      shell: docker exec nginx-proxy nginx -s reload
+      ignore_errors: yes
+
     - name: "Wait for Nginx to be ready"
       pause:
         seconds: 2
