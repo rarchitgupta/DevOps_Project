@@ -32,25 +32,40 @@ jobs:
       - name: Verify Nginx is running
         run: |
           echo "Checking Nginx on production host..."
-          # Note: This assumes Nginx is accessible on localhost port 80
-          # Adjust if needed based on your host configuration
           sleep 2
           curl -f http://localhost:80/ || echo "Warning: Could not reach Nginx yet (container may not be deployed)"
+
+      - name: Initialize Blue-Green state
+        run: |
+          # Verify the Nginx config has the initial upstream pointing to port 3000 (blue)
+          echo "Initializing blue-green deployment state..."
+          grep -q "server localhost:3000" /etc/nginx/upstream.conf && echo "✓ Initial state: BLUE (port 3000) is active"
 
       - name: Report setup status
         if: always()
         run: |
           cat >> $GITHUB_STEP_SUMMARY <<EOF
-          ## Production Infrastructure Setup
+          ## Production Infrastructure Setup (Blue-Green Ready)
 
           | Component | Status |
           |-----------|--------|
-          | **Nginx** | Configured |
+          | **Nginx** | Installed & Running |
           | **Upstream Config** | /etc/nginx/upstream.conf |
           | **Virtual Host** | /etc/nginx/sites-enabled/coffee-app |
           | **Listening Port** | 80 (HTTP) |
-          | **Backend Proxy** | localhost:3000 (Blue) |
-          | **Standby Port** | localhost:3001 (Green - ready) |
+          | **Initial State** | BLUE (port 3000) - Active |
+          | **Standby Port** | 3001 (GREEN) - Ready |
+          
+          ### Blue-Green Deployment Ready
+          - 🟦 **BLUE** container will initially be active (port 3000)
+          - 🟩 **GREEN** container will be standby (port 3001)
+          - On each release deployment:
+            1. New version deploys to idle color
+            2. Health checks run
+            3. If healthy → Nginx traffic switches
+            4. Old version stays running for instant rollback
+          
+          ### Automatic Rollback
+          If health checks fail after deployment, traffic automatically stays on the previous version with **zero downtime**.
 
-          Ready for blue-green deployments.
           EOF

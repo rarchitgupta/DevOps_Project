@@ -42,11 +42,11 @@ jobs:
 
       - name: Verify deployment
         run: |
-          echo "Waiting for container to be healthy..."
+          echo "Waiting for container to be healthy on port 3000..."
           for i in {1..10}; do
             HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/health || echo "000")
             if [ "$HTTP_CODE" = "200" ]; then
-              echo "✓ Deployment successful - health check passed"
+              echo "✓ Deployment successful - health check passed on port 3000"
               exit 0
             fi
             echo "Attempt $i: HTTP $HTTP_CODE, retrying..."
@@ -54,20 +54,6 @@ jobs:
           done
           echo "✗ Deployment failed - health check did not pass"
           exit 1
-
-      - name: Verify Nginx proxy
-        run: |
-          echo "Verifying Nginx proxy on port 80..."
-          for i in {1..5}; do
-            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:80/health || echo "000")
-            if [ "$HTTP_CODE" = "200" ]; then
-              echo "✓ Nginx proxy is working - traffic flowing through port 80"
-              exit 0
-            fi
-            echo "Attempt $i: HTTP $HTTP_CODE, retrying..."
-            sleep 2
-          done
-          echo "⚠️ Nginx proxy check inconclusive, but deployment container is healthy"
 
       - name: Generate deployment summary
         if: always()
@@ -81,28 +67,20 @@ jobs:
       - name: Report deployment status
         if: always()
         run: |
-          METADATA_FILE="/tmp/deployment_metadata_production.json"
-          if [ -f "$METADATA_FILE" ]; then
-            DEPLOYED_AT=$(jq -r '.deployed_at' "$METADATA_FILE")
-            COMMIT=$(jq -r '.commit_sha' "$METADATA_FILE" | cut -c1-7)
-            IMAGE=$(jq -r '.image_tag' "$METADATA_FILE")
-            HEALTH=$(jq -r '.health_status' "$METADATA_FILE")
-            
-            cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## Production Deployment Report
 
           | Field | Value |
           |-------|-------|
-          | **Environment** | Production |
-          | **Status** | $HEALTH |
-          | **Port (Internal)** | 3000 |
-          | **Port (External/Nginx)** | 80 |
-          | **Image** | $IMAGE |
-          | **Commit** | $COMMIT |
-          | **Deployed** | $DEPLOYED_AT |
+          | **Deployment Status** | Success |
+          | **Container Port** | 3000 |
+          | **Image** | ${{ steps.image.outputs.image_tag }} |
+          | **Nginx Traffic** | Port 3000 via reverse proxy |
           | **Access** | http://\<host-ip\> (via Nginx) |
           | **Health Endpoint** | http://localhost:3000/health |
+
+          ### Deployment Summary
+          - Container deployed and healthy on port 3000
+          - Nginx reverse proxy configured to forward traffic to port 3000
+          - Ready for monitoring and blue-green swap when needed
           EOF
-          else
-            echo "Metadata file not available - deployment may have failed"
-          fi

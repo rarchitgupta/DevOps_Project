@@ -1,0 +1,84 @@
+name: Production Health Monitor
+
+on:
+  schedule:
+    - cron: "*/5 * * * *" # Every 5 minutes
+  workflow_dispatch: # Manual trigger for testing
+
+jobs:
+  monitor:
+    runs-on: self-hosted
+
+    steps:
+      - name: Check production health
+        id: health_check
+        run: |
+          echo "⏱️ $(date -u +'%Y-%m-%d %H:%M:%S UTC') - Starting health check on port 3000..."
+
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/health || echo "000")
+
+          echo "HTTP_CODE=$HTTP_CODE" >> "$GITHUB_OUTPUT"
+
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "✓ Health check PASSED - Application is healthy"
+            exit 0
+          else
+            echo "✗ Health check FAILED - HTTP $HTTP_CODE received"
+            exit 1
+          fi
+
+      - name: Log health check result
+        if: always()
+        run: |
+          TIMESTAMP=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
+          STATUS="${{ steps.health_check.outcome }}"
+          HTTP_CODE="${{ steps.health_check.outputs.HTTP_CODE }}"
+
+          LOG_ENTRY="$TIMESTAMP | Status: $STATUS | HTTP Code: $HTTP_CODE"
+
+          echo "📋 Health Check Log:"
+          echo "$LOG_ENTRY"
+
+          # Append to persistent log file
+          echo "$LOG_ENTRY" >> /tmp/production-health-monitor.log
+
+          # Show recent entries (last 20)
+          echo ""
+          echo "📊 Recent health checks (last 20):"
+          tail -20 /tmp/production-health-monitor.log
+
+      - name: Create workflow summary
+        if: always()
+        run: |
+          HTTP_CODE="${{ steps.health_check.outputs.HTTP_CODE }}"
+          STATUS="${{ steps.health_check.outcome }}"
+          TIMESTAMP=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
+
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Production Health Check Report
+
+          **Timestamp:** $TIMESTAMP  
+          **Status:** $STATUS  
+          **HTTP Code:** $HTTP_CODE  
+          **Endpoint:** http://localhost:3000/health  
+
+          ### Health Status
+          EOF
+
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "✅ **Application is HEALTHY**" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "❌ **Application is UNHEALTHY**" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Recent Checks" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+          tail -5 /tmp/production-health-monitor.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No previous checks found" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail workflow if health check failed
+        if: failure() && steps.health_check.outcome == 'failure'
+        run: |
+          echo "⚠️ Production health check failed - marking workflow as failed for visibility"
+          exit 1

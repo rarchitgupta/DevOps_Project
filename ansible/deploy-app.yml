@@ -10,6 +10,12 @@
     deploy_port: "{{ deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')) }}"
 
   tasks:
+    - name: "Display deployment configuration"
+      debug:
+        msg: |
+          Deploying to {{ deploy_environment }}:
+          - Image: {{ image_tag }}
+          - Port: {{ deploy_port }}
     - name: "Ensure pip is installed"
       become: yes
       apt:
