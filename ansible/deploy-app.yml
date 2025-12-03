@@ -7,8 +7,7 @@
     docker_token: "{{ lookup('env', 'DOCKER_TOKEN') | default('') }}"
     image_tag: "{{ image_tag | default(lookup('env', 'IMAGE_TAG') | default('docker.io/coffee-app:latest')) }}"
     deploy_environment: "{{ deploy_environment | default(lookup('env', 'DEPLOY_ENVIRONMENT') | default('testing')) }}"
-    deployed_color: "{{ deployed_color | default('') }}"
-    deploy_port: "{{ deploy_port_override | default((3000 if deployed_color == 'blue' else 3001) if (deploy_environment == 'production' and deployed_color) else (deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')))) }}"
+    deploy_port: "{{ deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')) }}"
 
   tasks:
     - name: "Display deployment configuration"
@@ -17,9 +16,6 @@
           Deploying to {{ deploy_environment }}:
           - Image: {{ image_tag }}
           - Port: {{ deploy_port }}
-          {% if deployed_color %}
-          - Color (Blue-Green): {{ deployed_color }}
-          {% endif %}
     - name: "Ensure pip is installed"
       become: yes
       apt:
