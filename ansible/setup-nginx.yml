@@ -43,8 +43,9 @@
       shell: |
         for i in $(seq 1 10);
         do
-          if curl -s http://localhost/ > /dev/null 2>&1 || nc -z localhost 80 > /dev/null 2>&1; then
-            echo "Nginx health check passed on attempt $i"
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:80/ 2>/dev/null)
+          if [ ! -z "$HTTP_CODE" ] && [ "$HTTP_CODE" != "000" ]; then
+            echo "Nginx is responding with HTTP $HTTP_CODE on attempt $i"
             exit 0
           fi
           echo "Nginx health check attempt $i failed, retrying..."
