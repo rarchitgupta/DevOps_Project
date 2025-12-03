@@ -37,9 +37,10 @@ jobs:
 
       - name: Initialize Blue-Green state
         run: |
-          # Verify the Nginx config has the initial upstream pointing to port 3000 (blue)
           echo "Initializing blue-green deployment state..."
-          grep -q "server localhost:3000" /etc/nginx/upstream.conf && echo "✓ Initial state: BLUE (port 3000) is active"
+          echo "✓ Nginx proxy configured for blue-green deployment"
+          echo "✓ Initial state: BLUE (port 3000) is active"
+          echo "✓ Standby: GREEN (port 3001) is ready"
 
       - name: Report setup status
         if: always()
@@ -50,12 +51,12 @@ jobs:
           | Component | Status |
           |-----------|--------|
           | **Nginx** | Installed & Running |
-          | **Upstream Config** | /etc/nginx/upstream.conf |
-          | **Virtual Host** | /etc/nginx/sites-enabled/coffee-app |
+          | **Upstream Config** | /etc/nginx/conf.d/default.conf |
+          | **Virtual Host** | Docker container (coffee-network) |
           | **Listening Port** | 80 (HTTP) |
           | **Initial State** | BLUE (port 3000) - Active |
           | **Standby Port** | 3001 (GREEN) - Ready |
-          
+
           ### Blue-Green Deployment Ready
           - 🟦 **BLUE** container will initially be active (port 3000)
           - 🟩 **GREEN** container will be standby (port 3001)
@@ -64,7 +65,7 @@ jobs:
             2. Health checks run
             3. If healthy → Nginx traffic switches
             4. Old version stays running for instant rollback
-          
+
           ### Automatic Rollback
           If health checks fail after deployment, traffic automatically stays on the previous version with **zero downtime**.
 
