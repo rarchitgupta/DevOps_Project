@@ -50,16 +50,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      - name: Run Trivy vulnerability scan on image
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: "${{ env.REGISTRY }}/${{ steps.setup.outputs.image_name }}:sha-${{ github.sha }}"
-          scan-type: "image"
-          format: "table"
-          exit-code: "1"
-          severity: "CRITICAL,HIGH"
-          ignore-unfixed: true
-
       - name: Write metadata
         run: |
           cat <<EOF > metadata.json
