@@ -20,13 +20,13 @@
 
         - name: "Calculate target color and port based on current active"
           set_fact:
-            deployed_color: "{{ 'green' if 'coffee-production-blue' in nginx_config.content | b64decode else 'blue' }}"
-            deploy_port: "{{ 3001 if 'coffee-production-blue' in nginx_config.content | b64decode else 3000 }}"
+            deployed_color: "{{ 'green' if (nginx_config.content | default('') | b64decode | default('')) and 'coffee-production-blue' in (nginx_config.content | b64decode) else 'blue' }}"
+            deploy_port: "{{ 3001 if (nginx_config.content | default('') | b64decode | default('')) and 'coffee-production-blue' in (nginx_config.content | b64decode) else 3000 }}"
 
         - name: "Display color detection result"
           debug:
             msg: |
-              Active in Nginx: {{ 'coffee-production-blue' if 'coffee-production-blue' in nginx_config.content | b64decode else 'coffee-production-green' }}
+              Active in Nginx: {{ 'coffee-production-blue' if (nginx_config.content | default('') | b64decode | default('')) and 'coffee-production-blue' in (nginx_config.content | b64decode) else 'coffee-production-green' }}
               Will deploy to: {{ deployed_color }} (port {{ deploy_port }})
       when: deploy_environment == 'production'
 
