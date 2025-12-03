@@ -59,6 +59,7 @@ jobs:
         if: always()
         run: |
           if [ -f /tmp/deployment_metadata_production.json ]; then
+            echo "📋 Deployment Metadata:"
             cat /tmp/deployment_metadata_production.json
           else
             echo "Metadata file not found"
@@ -68,19 +69,61 @@ jobs:
         if: always()
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ## Production Deployment Report
+          ## Production Deployment Report (Blue-Green Ready)
 
           | Field | Value |
           |-------|-------|
           | **Deployment Status** | Success |
-          | **Container Port** | 3000 |
           | **Image** | ${{ steps.image.outputs.image_tag }} |
-          | **Nginx Traffic** | Port 3000 via reverse proxy |
-          | **Access** | http://\<host-ip\> (via Nginx) |
-          | **Health Endpoint** | http://localhost:3000/health |
+          | **Container Port** | 3000 or 3001 (auto-detected idle port) |
+          | **Nginx Traffic** | Currently routed to active color via reverse proxy |
+          | **Access** | http://\<host-ip\> (via Nginx port 80) |
+          | **Health Endpoint** | http://localhost:3000/health or :3001/health |
 
           ### Deployment Summary
-          - Container deployed and healthy on port 3000
-          - Nginx reverse proxy configured to forward traffic to port 3000
-          - Ready for monitoring and blue-green swap when needed
+          - Container deployed to idle port (blue or green)
+          - Health checks verified on deployment port
+          - Both blue-green containers remain running for instant rollback
+          - Next: Health monitor will check status every 5 minutes
+          - On health failure: Automatic blue-green swap triggers rollback
+
+          ### Blue-Green Architecture
+          - 🟦 **Blue Container**: Port 3000
+          - 🟩 **Green Container**: Port 3001
+          - 🔀 **Nginx**: Routes traffic to current active color
+          - 🔄 **Failover**: Automatic swap on health check failure
           EOF
+
+      - name: Create deployment audit log entry
+        if: always()
+        run: |
+          TIMESTAMP=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
+          DEPLOYER="${{ github.actor }}"
+          SHA="${{ github.sha }}"
+          ENVIRONMENT="production"
+          STATUS="${{ job.status }}"
+
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+
+          ### Deployment Audit Record
+          - **Timestamp**: $TIMESTAMP
+          - **Deployer**: $DEPLOYER
+          - **Git SHA**: $SHA
+          - **Environment**: $ENVIRONMENT
+          - **Status**: $STATUS
+          - **Workflow Run**: [Link](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          EOF
+
+          # Store audit log entry directly on production host via Ansible
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            --network host \
+            ansible-deploy \
+            ansible-playbook \
+              -i /workspace/ansible/inventory.ini \
+              -e "audit_timestamp=$TIMESTAMP" \
+              -e "audit_deployer=$DEPLOYER" \
+              -e "audit_sha=$SHA" \
+              -e "audit_environment=$ENVIRONMENT" \
+              -e "audit_status=$STATUS" \
+              /workspace/ansible/audit-deployment.yml || true

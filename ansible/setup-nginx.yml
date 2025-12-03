@@ -1,128 +1,61 @@
 ---
-- name: Setup Nginx for Blue-Green Deployment
+- name: Setup Nginx Proxy via Docker for Blue-Green Deployment
   hosts: production
-  become: yes
-  vars:
-    nginx_user: www-data
-    nginx_group: www-data
-    nginx_config_dir: /etc/nginx
-    nginx_sites_enabled: "{{ nginx_config_dir }}/sites-enabled"
-    nginx_sites_available: "{{ nginx_config_dir }}/sites-available"
-    upstream_config: /etc/nginx/upstream.conf
-    coffee_upstream_addr: localhost
+  become: no
+  gather_facts: yes
 
   tasks:
-    - name: "Install Nginx"
-      apt:
-        name: nginx
-        state: present
-        update_cache: yes
-
-    - name: "Ensure Nginx directories exist"
-      file:
-        path: "{{ item }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-      loop:
-        - "{{ nginx_config_dir }}"
-        - "{{ nginx_sites_enabled }}"
-        - "{{ nginx_sites_available }}"
-
-    - name: "Create upstream configuration file (initially pointing to blue/3000)"
-      copy:
-        content: |
-          # Upstream configuration for coffee app
-          # This file is dynamically updated during blue-green deployments
-          upstream coffee_backend {
-            server {{ coffee_upstream_addr }}:3000;
-          }
-        dest: "{{ upstream_config }}"
-        owner: root
-        group: root
-        mode: "0644"
-      notify: reload nginx
-
-    - name: "Create Nginx virtual host configuration"
-      copy:
-        content: |
-          # Coffee App Server Configuration
-          server {
-            listen 80 default_server;
-            listen [::]:80 default_server;
-            
-            server_name _;
-
-            # Include dynamic upstream configuration
-            include {{ upstream_config }};
-
-            location / {
-              proxy_pass http://coffee_backend;
-              proxy_set_header Host $host;
-              proxy_set_header X-Real-IP $remote_addr;
-              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-              proxy_set_header X-Forwarded-Proto $scheme;
-              
-              # Connection settings
-              proxy_connect_timeout 60s;
-              proxy_send_timeout 60s;
-              proxy_read_timeout 60s;
-            }
-
-            location /health {
-              proxy_pass http://coffee_backend/health;
-              proxy_set_header Host $host;
-              access_log off;
-            }
-          }
-        dest: "{{ nginx_sites_available }}/coffee-app"
-        owner: root
-        group: root
-        mode: "0644"
-      notify: reload nginx
-
-    - name: "Enable coffee-app site"
-      file:
-        src: "{{ nginx_sites_available }}/coffee-app"
-        dest: "{{ nginx_sites_enabled }}/coffee-app"
-        state: link
-        owner: root
-        group: root
-
-    - name: "Disable default Nginx site"
-      file:
-        path: "{{ nginx_sites_enabled }}/default"
+    - name: "Remove existing nginx container if it exists"
+      community.docker.docker_container:
+        name: "nginx-proxy"
         state: absent
-      notify: reload nginx
+        force_kill: yes
+      ignore_errors: yes
 
-    - name: "Test Nginx configuration"
-      shell: nginx -t
-      register: nginx_test
-      changed_when: false
+    - name: "Build Nginx Docker image"
+      community.docker.docker_image:
+        name: nginx-proxy
+        build:
+          path: /workspace
+          dockerfile: .github/docker/Dockerfile.nginx
+        source: build
+        state: present
 
-    - name: "Display Nginx test result"
-      debug:
-        msg: "{{ nginx_test.stderr }}"
-
-    - name: "Start and enable Nginx"
-      systemd:
-        name: nginx
+    - name: "Run Nginx reverse proxy container"
+      community.docker.docker_container:
+        name: "nginx-proxy"
+        image: "nginx-proxy:latest"
         state: started
-        enabled: yes
-        daemon_reload: yes
+        restart_policy: always
+        ports:
+          - "80:80"
+        networks:
+          - name: "coffee-network"
+        labels:
+          app: nginx-proxy
+          deployed_at: "{{ ansible_date_time.iso8601 }}"
 
-    - name: "Verify Nginx is running"
-      shell: systemctl is-active nginx
-      register: nginx_status
-      changed_when: false
+    - name: "Wait for Nginx to be ready"
+      pause:
+        seconds: 2
 
-    - name: "Display Nginx status"
+    - name: "Health check: Verify Nginx is responding"
+      shell: |
+        for i in $(seq 1 10);
+        do
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost/health)
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "Nginx health check passed on attempt $i"
+            exit 0
+          fi
+          echo "Nginx health check attempt $i failed (HTTP $HTTP_CODE), retrying..."
+          sleep 3
+        done
+        echo "Nginx health checks failed after 10 attempts"
+        exit 1
+      register: nginx_health
+      failed_when: nginx_health.rc != 0
+
+    - name: "Report Nginx setup status"
       debug:
-        msg: "Nginx is {{ nginx_status.stdout }}"
-
-  handlers:
-    - name: reload nginx
-      systemd:
-        name: nginx
-        state: reloaded
+        msg: "Nginx reverse proxy is ready and responding on port 80"

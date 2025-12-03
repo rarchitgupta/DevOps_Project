@@ -10,12 +10,36 @@
     deploy_port: "{{ deploy_port | default(lookup('env', 'DEPLOY_PORT') | default('3003')) }}"
 
   tasks:
+    - name: "Detect active color and determine deploy target (production only)"
+      block:
+        - name: "Read current nginx upstream configuration"
+          slurp:
+            src: /etc/nginx/conf.d/default.conf
+          register: nginx_config
+          ignore_errors: yes
+
+        - name: "Calculate target color and port based on current active"
+          set_fact:
+            deployed_color: "{{ 'green' if 'coffee-production-blue' in nginx_config.content | b64decode else 'blue' }}"
+            deploy_port: "{{ 3001 if 'coffee-production-blue' in nginx_config.content | b64decode else 3000 }}"
+
+        - name: "Display color detection result"
+          debug:
+            msg: |
+              Active in Nginx: {{ 'coffee-production-blue' if 'coffee-production-blue' in nginx_config.content | b64decode else 'coffee-production-green' }}
+              Will deploy to: {{ deployed_color }} (port {{ deploy_port }})
+      when: deploy_environment == 'production'
+
     - name: "Display deployment configuration"
       debug:
         msg: |
           Deploying to {{ deploy_environment }}:
           - Image: {{ image_tag }}
           - Port: {{ deploy_port }}
+          {% if deploy_environment == 'production' %}
+          - Color: {{ deployed_color }}
+          {% endif %}
+
     - name: "Ensure pip is installed"
       become: yes
       apt:
@@ -45,14 +69,14 @@
 
     - name: "Remove existing container for {{ deploy_environment }}"
       community.docker.docker_container:
-        name: "coffee-{{ deploy_environment }}"
+        name: "coffee-{{ deploy_environment }}{% if deploy_environment == 'production' %}-{{ deployed_color }}{% endif %}"
         state: absent
         force_kill: yes
       ignore_errors: yes
 
     - name: "Deploy container for {{ deploy_environment }}"
       community.docker.docker_container:
-        name: "coffee-{{ deploy_environment }}"
+        name: "coffee-{{ deploy_environment }}{% if deploy_environment == 'production' %}-{{ deployed_color }}{% endif %}"
         image: "{{ image_tag }}"
         state: started
         restart_policy: always
@@ -100,6 +124,10 @@
           deployed_at: {{ ansible_date_time.iso8601 }}
           host: {{ inventory_hostname }}
           deployed_by: ansible
+          {% if deploy_environment == 'production' %}
+          color: {{ deployed_color }}
+          container_name: coffee-{{ deploy_environment }}-{{ deployed_color }}
+          {% endif %}
         dest: "/tmp/coffee-app-{{ deploy_environment }}-metadata.json"
       delegate_to: localhost
       run_once: true

@@ -3,51 +3,81 @@ config:
   theme: redux
 ---
 flowchart TD
-  %% Actors / infra
+  %% Actors
   Dev[Developer]
   Git[Git: github.ncsu.edu]
-  CI_PR[GitHub Actions — PR CI]
-  DevBranch[dev branch testing]
-  MainBranch[main branch staging]
-  Registry[Container Registry ghcr.io]
-  Staging[Staging host Ansible]
-  Release[release/* production trigger]
-  ProdBG[Production: Blue-Green]
-  Nginx[Reverse Proxy Nginx]
   Users[Users / Customers]
-  Monitoring[Monitoring & Alerts]
-  Logs[Logs & Metadata]
-  Testing[Testing host Ansible]
 
-  %% Normal flow
+  %% CI/Build
+  CI_PR["GitHub Actions<br/>PR CI<br/>lint, tests, npm audit"]
+  Registry[Container Registry<br/>Docker Hub]
+
+  %% Branches
+  DevBranch["dev"]
+  MainBranch["main"]
+  ReleaseBranch["release/*"]
+
+  %% Testing
+  TestingBuild["Build & push image"]
+  TestingDeploy["Deploy to Testing<br/>port 3003<br/>Ansible Runner"]
+  TestingHealth{Testing health<br/>check passes?}
+
+  %% Staging
+  StagingBuild["Build & push image"]
+  StagingDeploy["Deploy to Staging<br/>port 3002<br/>Ansible Runner"]
+  StagingHealth{Staging health<br/>check passes?}
+
+  %% Production
+  ProdBuild["Build & push image"]
+  ProdDeploy["Deploy to Production<br/>Blue-Green<br/>ports 3000/3001<br/>Ansible Runner"]
+  ProdHealth{Production health<br/>check passes?}
+
+  %% Production components
+  ProdArch["Nginx port 80<br/>Routes to idle container"]
+  ProdMonitor["Health Monitor<br/>CRON */5 * * * *<br/>Checks port 3000/health"]
+  AutoSwap["Blue-Green Swap<br/>Triggered on failure<br/>Automatic failover"]
+  AuditLog["Deployment Audit Log<br/>/tmp/deployment-audit.log<br/>SHA | timestamp | deployer"]
+
+  %% Main flow
   Dev --> Git
-  Git -->|Open PR to dev/main| CI_PR
+  Git -->|PR to dev| CI_PR
+  CI_PR -->|✓ Pass| DevBranch
+  CI_PR -->|✗ Fail| Dev
 
-  %% PR checks gate
-  CI_PR --> LintTests{PR checks pass? lint, unit tests, dependencies scan}
-  LintTests -- No --> PRFail[Block merge: Fix PR and re-run CI]
-  LintTests -- Yes --> CanMergeDev[Can merge to dev/main]
+  DevBranch --> TestingBuild
+  TestingBuild --> Registry
+  Registry --> TestingDeploy
+  TestingHealth -->|✗ No| Dev
+  TestingHealth -->|✓ Yes| MainBranch
 
-  CanMergeDev -->|Merge to dev| DevBranch
-  DevBranch -->|Ansible deploy| Testing
-  Testing --> TestingTests{Testing tests pass? integration and smoke}
-  TestingTests -- No --> BlockPromotion[Block promotion; report failures]
-  TestingTests -- Yes --> AllowMainMerge[Allow/perform merge to main]
+  MainBranch --> StagingBuild
+  StagingBuild --> Registry
+  Registry --> StagingDeploy
+  StagingHealth -->|✗ No| MainBranch
+  StagingHealth -->|✓ Yes| ReleaseBranch
 
-  AllowMainMerge -->|Merge to main| MainBranch
-  MainBranch -->|CI build & push image| Registry
-  Registry -->|Ansible deploy| Staging
-  Staging --> StagingTests{Staging tests pass? smoke / load} 
-  StagingTests -- No --> BlockRelease[Block release; fix required]
-  StagingTests -- Yes --> CreateRelease[Create/merge release/* and trigger prod]
+  ReleaseBranch --> ProdBuild
+  ProdBuild --> Registry
+  Registry --> ProdDeploy
+  ProdHealth -->|✗ No| ReleaseBranch
+  ProdHealth -->|✓ Yes| ProdArch
 
-  CreateRelease --> Release
-  Release -->|Ansible blue-green deploy| ProdBG
-  ProdBG --> Nginx
-  Nginx --> Users
-  ProdBG --> Monitoring
-  ProdBG --> Logs
+  %% Production ops
+  ProdArch --> AuditLog
+  AuditLog --> Users
+  ProdMonitor -.->|Continuous monitoring| ProdArch
+  ProdMonitor -.->|Health failure| AutoSwap
+  AutoSwap -.->|Swap to idle container| ProdArch
 
-  %% styling
-  classDef infra fill:#f9f,stroke:#333,stroke-width:1px;
-  class Nginx,Registry,Monitoring,Logs infra;
+  %% Styling
+  classDef success fill:#90EE90,stroke:#333,stroke-width:2px;
+  classDef failure fill:#FFB6C6,stroke:#333,stroke-width:2px;
+  classDef process fill:#87CEEB,stroke:#333,stroke-width:2px;
+  classDef infra fill:#FFD700,stroke:#333,stroke-width:2px;
+  classDef monitoring fill:#DDA0DD,stroke:#333,stroke-width:2px;
+  classDef audit fill:#FFA07A,stroke:#333,stroke-width:2px;
+
+  class Registry,ProdArch infra;
+  class TestingDeploy,StagingDeploy,ProdDeploy process;
+  class ProdMonitor,AutoSwap monitoring;
+  class AuditLog audit;

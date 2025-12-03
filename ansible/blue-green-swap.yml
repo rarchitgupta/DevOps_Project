@@ -1,0 +1,57 @@
+---
+- name: Blue-Green Traffic Swap
+  hosts: production
+  gather_facts: no
+
+  tasks:
+    - name: "Read current nginx upstream configuration"
+      slurp:
+        src: /etc/nginx/conf.d/default.conf
+      register: nginx_config
+      ignore_errors: yes
+
+    - name: "Determine current active container and new target container"
+      set_fact:
+        current_active: "{{ 'coffee-production-blue' if 'coffee-production-blue' in nginx_config.content | b64decode else 'coffee-production-green' }}"
+        current_active_port: "{{ 3000 if 'coffee-production-blue' in nginx_config.content | b64decode else 3001 }}"
+        new_active: "{{ 'coffee-production-green' if 'coffee-production-blue' in nginx_config.content | b64decode else 'coffee-production-blue' }}"
+        new_active_port: "{{ 3001 if 'coffee-production-blue' in nginx_config.content | b64decode else 3000 }}"
+
+    - name: "Display swap information"
+      debug:
+        msg: |
+          Blue-Green Swap Summary:
+          Current Active: {{ current_active }} (port {{ current_active_port }})
+          New Active: {{ new_active }} (port {{ new_active_port }})
+
+    - name: "Update nginx upstream configuration"
+      lineinfile:
+        path: /etc/nginx/conf.d/default.conf
+        regexp: '^  server coffee-production-.*:\d+;'
+        line: "  server {{ new_active }}:{{ new_active_port }};"
+        state: present
+      notify: reload nginx
+
+    - name: "Flush handlers to reload Nginx immediately"
+      meta: flush_handlers
+
+    - name: "Display swap result"
+      debug:
+        msg: |
+          ✓ Traffic switched successfully!
+          Nginx now proxies to: {{ new_active }} (port {{ new_active_port }})
+          Previous active ({{ current_active }} on port {{ current_active_port }}) remains running for instant rollback.
+
+    - name: "Log swap completion"
+      copy:
+        content: |
+          {{ ansible_date_time.iso8601 }} | Swapped from {{ current_active }}:{{ current_active_port }} to {{ new_active }}:{{ new_active_port }}
+        dest: /tmp/blue-green-swap.log
+        mode: "0644"
+        append: yes
+
+  handlers:
+    - name: reload nginx
+      systemd:
+        name: nginx
+        state: reloaded
