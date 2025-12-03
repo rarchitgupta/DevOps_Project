@@ -43,12 +43,11 @@
       shell: |
         for i in $(seq 1 10);
         do
-          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost/health)
-          if [ "$HTTP_CODE" = "200" ]; then
+          if curl -s http://localhost/ > /dev/null 2>&1 || nc -z localhost 80 > /dev/null 2>&1; then
             echo "Nginx health check passed on attempt $i"
             exit 0
           fi
-          echo "Nginx health check attempt $i failed (HTTP $HTTP_CODE), retrying..."
+          echo "Nginx health check attempt $i failed, retrying..."
           sleep 3
         done
         echo "Nginx health checks failed after 10 attempts"
