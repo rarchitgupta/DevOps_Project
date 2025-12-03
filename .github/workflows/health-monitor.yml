@@ -82,3 +82,26 @@ jobs:
         run: |
           echo "⚠️ Production health check failed - marking workflow as failed for visibility"
           exit 1
+
+      - name: Checkout repository (for blue-green swap)
+        if: failure() && steps.health_check.outcome == 'failure'
+        uses: actions/checkout@v4
+
+      - name: Build Ansible container (for blue-green swap)
+        if: failure() && steps.health_check.outcome == 'failure'
+        run: docker build -f .github/docker/Dockerfile.deploy -t ansible-deploy .
+
+      - name: Trigger Blue-Green Rollback on Health Failure
+        if: failure() && steps.health_check.outcome == 'failure'
+        run: |
+          echo "🔄 Health check failed - executing blue-green swap to rollback to previous version..."
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            --network host \
+            ansible-deploy \
+            ansible-playbook \
+              -i /workspace/ansible/inventory.ini \
+              /workspace/ansible/blue-green-swap.yml
+
+          echo "✓ Rollback completed - traffic switched to previous version"
