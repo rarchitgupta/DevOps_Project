@@ -10,7 +10,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build Ansible container
         run: docker build -f .github/docker/Dockerfile.deploy -t ansible-deploy .
