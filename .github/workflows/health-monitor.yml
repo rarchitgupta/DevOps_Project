@@ -85,7 +85,7 @@ jobs:
 
       - name: Checkout repository (for blue-green swap)
         if: failure() && steps.health_check.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build Ansible container (for blue-green swap)
         if: failure() && steps.health_check.outcome == 'failure'
